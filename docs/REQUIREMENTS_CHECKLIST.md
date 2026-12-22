@@ -72,15 +72,17 @@ Phase 6 verified with real Neon and native sockets using mocked AI decisions. Li
 - [x] Automated tests for normal chat, rate limit trigger on 6th message in 10s, abusive message returning `422` and zero WS broadcast
 
 ## M6 — Artificial Intelligence
-- [ ] Provider-independent `AiProvider` interface (`gemini` / `groq` / `disabled`)
+- [x] Provider-independent `AiProvider` interface (`cloudflare` / `gemini` / `groq` / `disabled`)
 - [ ] One-line AI commentary generated for every delivery from verified ball JSON only
-- [ ] Commentary runs asynchronously and **never** blocks ball persistence or live WebSocket broadcast
-- [ ] `POST /api/matches/:id/ask` accepts `{question}` and returns `{"answer":"..."}`
-- [ ] Ask the Match reads only stored DB match data (no invented statistics)
-- [ ] Refuses unsupported / off-topic questions clearly
-- [ ] Safe timeouts (`AbortController`) and graceful handling of HTTP 429 / provider downtime
-- [ ] Honest labeling: fallback template text is marked `source: "fallback"` and **never** presented as AI output
-- [ ] Tests verifying non-blocking commentary on AI failure/timeout, fallback labeling, and Ask refusal/grounding
+- [x] Commentary runs asynchronously and **never** blocks ball persistence or live WebSocket broadcast
+- [x] `POST /api/matches/:id/ask` accepts `{question}` and returns `{"answer":"..."}`
+- [x] Ask the Match reads only stored DB match data (no invented statistics)
+- [x] Refuses unsupported / off-topic questions clearly
+- [x] Safe timeouts (`AbortController`) and graceful handling of HTTP 429 / provider downtime
+- [x] Honest labeling: fallback template text is marked `source: "fallback"` and **never** presented as AI output
+- [x] Tests verifying non-blocking commentary on AI failure/timeout, fallback labeling, and Ask refusal/grounding
+
+Phase 7B has bounded real-provider checks, automated grounding checks and controlled WebSocket verification. A full day of successful, factual model output for every ball has not been demonstrated. Browser checks and public deployment eligibility are still pending. See AI_USAGE_LOG.md.
 
 ## M7 — Product Quality & UI
 - [ ] Original editorial cricket broadcast UI (no generic AI dashboard, no purple gradients, no glassmorphism spam, no Cricbuzz clone)

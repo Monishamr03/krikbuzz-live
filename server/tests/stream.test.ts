@@ -7,7 +7,14 @@ import type { DeliveryEvent } from "../src/modules/matches/service.js";
 
 const db = vi.hoisted(() => ({
   findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(),
+  annotations:new Set<(e:import("../src/ai/commentary.js").Commentary)=>void>(),
   listeners: new Set<(event: DeliveryEvent) => void>(),
+}));
+vi.mock("../src/ai/commentary.js",()=>({
+  onCommentary(fn:(e:import("../src/ai/commentary.js").Commentary)=>void){
+    db.annotations.add(fn);
+    return ()=>db.annotations.delete(fn);
+  },
 }));
 vi.mock("../src/db/prisma.js", () => ({prisma: {match:db, ball:db}}));
 vi.mock("../src/modules/matches/service.js", async original => ({
@@ -55,7 +62,7 @@ function client(query="matchId=demo&since=0",autoPong=true) {
   ws.on("message",raw => messages.push(JSON.parse(raw.toString())));
   const balls = () => messages.filter(m => m.type==="ball").map(m => m.seq);
   const ready = () => vi.waitFor(() => expect(messages.at(-1)?.event).toBe("ready"));
-  return {ws,balls,ready};
+  return {ws,balls,ready,messages};
 }
 it("broadcasts once to each subscriber and isolates matches",async () => {
   const a = client(), b = client();
@@ -121,4 +128,19 @@ it("terminates silent peers and closes healthy peers gracefully",async () => {
   await shutdown();
   shutdown = undefined;
   expect((await closed)[0]).toBe(1001);
+});
+
+it("buffers commentary during replay until the corresponding delivery has been sent",async()=>{
+  db.findUnique.mockResolvedValue({...match,lastSeq:2});
+  db.findMany.mockImplementationOnce(async()=>{
+    for(const notify of db.annotations) {
+      notify({type:"commentary",matchId:"demo",seq:2,text:"Single",source:"ai"});
+      notify({type:"commentary",matchId:"elsewhere",seq:1,text:"Single",source:"ai"});
+    }
+    return [row(1),row(2)];
+  });
+  const c=client("matchId=demo&since=1");
+  await c.ready();
+  expect(c.messages.map(m=>m.type)).toEqual(["ball","commentary","match_state"]);
+  expect(c.messages[1]).toMatchObject({seq:2,source:"ai",text:"Single"});
 });

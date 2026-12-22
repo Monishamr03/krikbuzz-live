@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { base, type Session } from "./auth";
 import { chase, describe, label, type Ball } from "./cricket";
 import { followDemo, type Snapshot, type Status, type Standing } from "./stream";
+import Ask from "./Ask";
 import Chat, { useChat } from "./Chat";
 import Predictions from "./Predictions";
 import "./match.css";
@@ -86,6 +87,7 @@ export default function MatchCentre({ session }: { session: Session | null }) {
           <dt>Bowling</dt><dd>{m.bowler}</dd>
         </dl>}
         {session?.user.role === "ADMIN" && <Controls token={session.token}/>}
+        <Ask chasing={!!pursuit}/>
         <Chat key={"chat-" + (session?.user.id ?? "guest")} session={session} status={status} {...chat}/>
         <Predictions key={session?.user.id ?? "guest"} match={m} session={session} sync={sync} status={status}/>
       </div>
@@ -96,6 +98,10 @@ export default function MatchCentre({ session }: { session: Session | null }) {
           <span>{b.overLabel}</span><Indicator ball={b}/>
           <div><b>{describe(b)}</b><p>{b.bowlerName} to {b.batterName} · Inn {b.innings}</p></div>
           <strong>{b.inningsRuns}/{b.inningsWickets}</strong>
+          <div className="call" data-source={b.commentarySource}>
+            {b.commentary ? <><small>{b.commentarySource==="ai"?"AI":"Fallback"}</small>{b.commentary}</>
+              : <small>Commentary pending...</small>}
+          </div>
         </li>)}</ol>
       </div>
     </div>

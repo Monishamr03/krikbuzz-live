@@ -92,3 +92,21 @@ header nav { margin-left: auto; display:flex; gap: 1rem; font: 600 .9rem "Segoe 
 .fan-play thead { color:var(--muted); font-size:.78rem; }
 .fan-play tr > :last-child { text-align:right; font-weight:800; }
 .fan-play [aria-current] { background:#08382d; }
+
+.timeline .call { grid-column: 2/-1; display:flex; gap:.65rem; align-items:baseline; color:#dcf0e7; font-size:.92rem; overflow-wrap:anywhere; }
+.call small,.ask small { color:var(--muted); font: .74rem/1.5 monospace; }
+.call small { text-transform:uppercase; letter-spacing:.06em; }
+.call[data-source=ai] small { color:var(--mint); }
+.ask { width:100%; margin:1.5rem 0; border-top:2px solid #325046; padding-top:1rem; }
+.ask .suggestions { display:flex; gap:.5rem; flex-wrap:wrap; }
+.ask button { font-size:.83rem; padding:.6rem .7rem; color:#c8eede; border:1px solid #44685e; }
+.ask button:hover:enabled { border-color:var(--mint); }
+.ask form { display:flex; margin-top:.85rem; }
+.ask input { margin:0; border-radius:0; background:#101819; padding:.8rem; flex:1; min-width:0; border:1px solid #395048; color:white; }
+.ask form button { font-weight:700; background:var(--mint); color:#09271e; padding-inline:1rem; }
+.ask [role=status]:not(:empty) { padding:.8rem; background:#103028; border-left:2px solid var(--mint); font-size:.93rem; margin-top:.75rem; }
+.ask :focus-visible { outline:2px solid #ffda83; outline-offset:2px; }
+.ask :disabled { opacity:.65; }
+
+.call small::before, .ask small::before { display:none; }
+.call small,.ask small { letter-spacing:.03em; }

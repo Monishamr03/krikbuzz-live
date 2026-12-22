@@ -1,3 +1,4 @@
+import { onCommentary } from "../ai/commentary.js";
 import { onChat } from "../modules/chat/router.js";
 import type { Server } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
@@ -48,6 +49,18 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
     let replaying = true;
     const pending = new Map<number, DeliveryEvent>();
     const open = () => socket.readyState === WebSocket.OPEN;
+    const updates = new Map<number,string>();
+    function sendUpdate(data:string) {
+      if (socket.bufferedAmount+Buffer.byteLength(data)>maxBytes) socket.close(1013,"Commentary backlog");
+      else socket.send(data);
+    }
+    socket.once("close",onCommentary(event=>{
+      if (!open() || event.matchId!==id) return;
+      const data = JSON.stringify(event);
+      if (event.seq<=cursor) sendUpdate(data);
+      else updates.set(event.seq,data);
+      if (updates.size>512) socket.close(1013,"Commentary overflow");
+    }));
     function send(event: DeliveryEvent) {
       if (event.seq !== cursor + 1) throw new Error("Sequence gap");
       const data = frame(event);
@@ -59,6 +72,9 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       socket.send(data);
       cursor = event.seq;
       if (board) socket.send(board);
+      const update = updates.get(cursor);
+      if (update) sendUpdate(update);
+      updates.delete(cursor);
     }
 
     // Register before the first await, including the match lookup.

@@ -38,6 +38,27 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
   let controller: AbortController | undefined;
   let socket: WebSocket | undefined;
 
+  function merge(seq:number,text:string,source:Ball["commentarySource"]) {
+    if (!data || typeof text!=="string" || !text || (source!=="ai" && source!=="fallback")) return;
+    const ball = data.balls.find(b=>b.seq===seq);
+    if (!ball || ball.commentary) return;
+    data = {...data,balls:data.balls.map(b=>b===ball ? {...b,commentary:text,commentarySource:source} : b)};
+    update(data);
+  }
+  // A delivery cursor cannot detect commentary committed while disconnected.
+  // Once subscribed refresh only missing annotations, never replace the score.
+  async function reconcile(signal:AbortSignal) {
+    const first = data?.balls.find(b=>b.commentarySource==="pending");
+    if (!first) return;
+    try {
+      const response = await fetch(base+"/api/matches/demo/balls?since="+(first.seq-1),{
+        signal:AbortSignal.any([signal,AbortSignal.timeout(8000)]),cache:"no-store",
+      });
+      if (!response.ok) throw Error();
+      const {balls}:{balls:Ball[]} = await response.json();
+      if (!signal.aborted) for (const b of balls) if (b.commentary) merge(b.seq,b.commentary,b.commentarySource);
+    } catch { if (!signal.aborted) retry(); }
+  }
   function cancel() {
     window.clearTimeout(timer);
     controller?.abort();
@@ -86,7 +107,12 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
             failures = 0;
             status("Live");
             refresh?.();
+            void reconcile(signal);
             watchdog();
+            return;
+          }
+          if (event.type === "commentary") {
+            merge(event.seq,event.text,event.source);
             return;
           }
           if (event.type === "chat") {

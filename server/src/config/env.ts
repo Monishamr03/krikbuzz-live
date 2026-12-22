@@ -11,10 +11,15 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().regex(/^[1-9]\d{0,5}[smhd]$/).default("7d"),
   AI_PROVIDER: z.enum(["gemini", "groq", "none", "disabled"]).default("none"),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().optional(),
+  GEMINI_MODEL: z.string().trim().regex(/^[\w.-]*$/).optional(),
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().optional(),
-  DEMO_TICK_MS: z.coerce.number().int().min(1000).max(10000).default(3000),
+  CLOUDFLARE_ACCOUNT_ID: z.union([z.literal(""), z.string().regex(/^[a-f0-9]{32}$/i)]).optional(),
+  CLOUDFLARE_API_TOKEN: z.string().trim().regex(/^[A-Za-z0-9_-]*$/).optional(),
+  CLOUDFLARE_MODEL: z.literal("@cf/ibm-granite/granite-4.0-h-micro").default("@cf/ibm-granite/granite-4.0-h-micro"),
+  COMMENTARY_PROVIDER: z.enum(["disabled","cloudflare"]).default("disabled"),
+  ASK_AI_PROVIDER: z.enum(["disabled","cloudflare","gemini"]).default("disabled"),
+  DEMO_TICK_MS: z.coerce.number().int().min(1000).max(10000).default(2400),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { env, type Env } from "../config/env.js";
 
+export type Generate = (task: "commentary" | "ask", prompt: string, signal: AbortSignal) => Promise<string>;
+
 export interface AiProvider {
+  generate?: Generate;
   moderateChat(text: string): Promise<{ allow: boolean }>;
 }
 

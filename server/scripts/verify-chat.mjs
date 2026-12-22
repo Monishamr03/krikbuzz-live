@@ -9,10 +9,14 @@ import WebSocket from "ws";
 import { createApp } from "../dist/app.js";
 import { issueToken } from "../dist/middleware/auth.js";
 import { prisma } from "../dist/db/prisma.js";
-import { recordDelivery } from "../dist/modules/matches/service.js";
+import { startCommentary } from "../dist/ai/commentary.js";
+import { recordDelivery, onDelivery } from "../dist/modules/matches/service.js";
 import { attachStream } from "../dist/realtime/stream.js";
 
 const ids = [], clients = [];
+let stopAI, releaseAI;
+const posted = new Map(), received=[], delays=[];
+const off = onDelivery(e=>posted.set(e.seq,performance.now()));
 let user, release, stage = "health";
 const server = createServer(createApp({
   async moderateChat(text) {
@@ -32,7 +36,13 @@ async function until(test) {
 function connect(id,since=0) {
   const ws = new WebSocket("ws://127.0.0.1:"+server.address().port+"/ws?matchId="+id+"&since="+since);
   const events = [];
-  ws.on("message", raw => events.push(JSON.parse(raw)));
+  ws.on("message", raw => {
+    const event=JSON.parse(raw);
+    events.push(event);
+    const elapsed=performance.now()-posted.get(event.seq);
+    if(event.type==="ball" && since===0) received.push(elapsed);
+    if(event.type==="commentary") delays.push(elapsed);
+  });
   ws.on("error", () => events.push({type:"error"}));
   clients.push({ws,events});
   return events;
@@ -57,6 +67,14 @@ try {
   const feeds = Array.from({length:50},()=>connect(id));
   const other = connect(ids[1]);
   await until(()=>clients.every(c=>c.events[0]?.event==="ready"));
+  const held=new Promise(resolve=>{releaseAI=resolve});
+  let calls=0;
+  stopAI=startCommentary(async()=>{
+    calls++;
+    await held;
+    await sleep(50);
+    return "Dot ball.";
+  },id);
   stage = "moderation and settlement";
   await post("blocked fixture").expect(422);
   await api.post(path+"/predictions").set("Authorization",auth).send({innings:1,over:1,bucket:"0-5"}).expect(201);
@@ -70,6 +88,22 @@ try {
   }
   assert.equal(await prisma.chatMessage.count({where:{matchId:id}}),0);
   console.log("50 clients received 300 ordered balls and 50 settlements during pending mock moderation");
+  assert.equal(calls,2);
+  releaseAI();
+  await until(()=>feeds.every(f=>f.filter(e=>e.type==="commentary").length===6));
+  assert.equal(calls,6);
+  for(const feed of feeds) {
+    const updates=feed.filter(e=>e.type==="commentary");
+    assert.deepEqual(updates.map(e=>e.seq).sort(),[1,2,3,4,5,6]);
+    assert(updates.every(e=>e.source==="ai" && e.text==="Dot ball."));
+  }
+  for(const [name,list] of [["ball",received],["commentary",delays]]) {
+    list.sort((a,b)=>a-b);
+    console.log(name,list.length,"local p50/p95/max ms",list[149],list[284],list.at(-1));
+  }
+  assert(received.at(-1)<1000);
+  const persisted=await api.get(path+"/balls?since=0").expect(200);
+  assert(persisted.body.balls.every(b=>b.commentary==="Dot ball." && b.commentarySource==="ai"));
   release();
   const accepted = await pending;
   assert.equal(accepted.status,201);
@@ -86,12 +120,20 @@ try {
   const older = await api.get(path+"/chat?limit=1&before="+missed.body.message.id).expect(200);
   assert.deepEqual(older.body.messages,[accepted.body.message]);
   assert.equal(other.length,1);
-  assert.equal(feeds[0].length,9);
+  assert.equal(feeds[0].length,15);
+  const replayed=connect(id,3);
+  await until(()=>replayed.at(-1)?.event==="ready");
+  assert.deepEqual(replayed.slice(0,-1).map(e=>e.seq),[4,5,6]);
+  assert(replayed.slice(0,-1).every(e=>e.commentary==="Dot ball."));
+  console.log("Delayed mock commentary, history and replay passed");
   console.log("Persistence, rejection, scope, reconnect and pagination passed");
 } catch(e) {
   console.error("Failed at",stage,e.code ?? e.name);
   process.exitCode=1;
 } finally {
+  releaseAI?.();
+  off();
+  await stopAI?.();
   release?.();
   await close();
   server.close();

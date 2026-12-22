@@ -118,3 +118,23 @@ it("refreshes on ready and applies only leaderboard updates at the current ball"
   expect(refresh).toHaveBeenLastCalledWith([{rank:1}]);
   expect(update).toHaveBeenCalledTimes(2);
 });
+
+it("merges late commentary once without changing the score or replay cursor",async()=>{
+  const {ws,update}=await start();
+  ws.emit(2);
+  const frame={matchId:"demo",type:"commentary",seq:1,source:"ai",text:"Four runs."};
+  ws.onmessage?.({data:JSON.stringify(frame)});
+  ws.onmessage?.({data:JSON.stringify({...frame,text:"Duplicate"})});
+  expect(update).toHaveBeenCalledTimes(3);
+  expect(update.mock.calls.at(-1)?.[0]).toMatchObject({match:{lastSeq:2},balls:[{seq:1,commentary:"Four runs."},{seq:2}]});
+});
+it("repairs pending history on ready and preserves updates during reconciliation",async()=>{
+  const {ws,fetch,update}=await start();
+  const emit=(e:object)=>ws.onmessage?.({data:JSON.stringify({matchId:"demo",...e})});
+  for(const seq of [2,3])emit({type:"ball",seq,cycle:1,commentarySource:"pending",match:{id:"demo",lastSeq:seq,cycle:1,runRate:1}});
+  fetch.mockResolvedValueOnce(Response.json({balls:[{seq:2,commentary:"Single",commentarySource:"ai"},{seq:3,commentary:null}]}));
+  emit({type:"match_state",event:"ready",lastSeq:3});
+  emit({type:"commentary",seq:3,source:"fallback",text:"Dot ball."});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(update.mock.calls.at(-1)?.[0].balls.slice(1)).toMatchObject([{commentary:"Single"},{commentary:"Dot ball."}]);
+});

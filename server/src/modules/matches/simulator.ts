@@ -6,7 +6,7 @@ let active: (() => Promise<void>) | undefined;
 export function startSimulator(write = recordDelivery) {
   if (active) return active;
   // Leave room within the three-second budget for network and commit latency.
-  const interval = Math.min(env.DEMO_TICK_MS, 2000);
+  const interval = Math.min(env.DEMO_TICK_MS, 2400);
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
   async function tick() {

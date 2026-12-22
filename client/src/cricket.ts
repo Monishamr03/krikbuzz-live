@@ -7,6 +7,7 @@ export type Match = {
   striker: string | null; nonStriker: string | null; bowler: string | null;
 };
 export type Ball = {
+  commentary?: string | null; commentarySource?: "pending" | "ai" | "fallback";
   seq: number; cycle: number; innings: number; overLabel: string;
   extraType: string; totalRuns: number; isWicket: boolean;
   batterName: string; bowlerName: string; inningsRuns: number; inningsWickets: number;

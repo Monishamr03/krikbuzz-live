@@ -92,3 +92,57 @@ Implemented the chat route, shared AiProvider entry point, local rules, rolling 
 - To repeat the isolated check, build the server and run node scripts/verify-chat.mjs from server with Neon configured. The script uses an ephemeral loopback server without the demo simulator, two UUID-scoped matches, a temporary fan and an injected moderation stub. Health returned 200 with {"status":"ok"}. With a moderation decision held open, each of 50 native sockets received six ordered controlled deliveries and a leaderboard with the correct 10 points. That was 300 ball receipts and 50 leaderboard receipts. This verifies progress and order, without measuring latency or simulator cadence.
 - The rejected submission stayed out of storage and the observed stream. The approved message reached the 50 subscribers and the other match remained isolated. A disconnected client missed the second message, reconnected from ball six and recovered it through public history. The cursor returned the older message. Cleanup confirmed zero remaining owned matches, accounts, balls, picks and chat rows.
 - Frontend checks exercised static React markup, fetch handling, socket routing and merging. Interactive browser, screen reader and mobile layout checks remain pending. Use two browser sessions, verify guest read access, sign in and test Enter to send, refresh, offline recovery, scroll position and rejection feedback. With AI disabled, expect 503 for ordinary text and 422 for a local rule violation. Use an approved free provider configuration for manual success checks.
+
+## Phase 7B | 2026-12-22 | Commentary and Ask
+
+Codex reviewed the rules, contracts, Prisma fields and Phase 6 code. It implemented generation adapters, post-commit commentary processing, replay reconciliation, grounded Ask, UI, tests and documentation. Groq moderation was preserved. No migration, package change, billing action or public deployment. The earlier log's 137 was stale for 3b1724d. The baseline run actually passed 115 server and 24 client tests (139). The completed run passed 159 server and 27 client tests (186 across 15 files). Both workspace type checks and production builds passed via npm.cmd test, npm.cmd run typecheck and npm.cmd run build.
+
+### Cadence decision
+
+The supplied M2 rule requires a delivery within every three seconds. No separate organizer brief was available in the repository. The singleton scheduler subtracts elapsed database work from each delay, never overlaps its own writes and keeps the persisted spacing guard. Measured on isolated Neon matches from the compiled server in production mode. Each row represents 61 deliveries and 60 intervals in milliseconds. Percentiles use nearest rank, so p99 equals maximum.
+
+| Target and conditions | Publication p50 | p95 | p99 / max | Database p50 / p95 / max | Publication gaps above 3000 |
+| --- | ---: | ---: | ---: | --- | ---: |
+| 2800 trial before reducing the cap | 2807.87 | 2935.79 | 3072.31 | 2805 / 2850 / 2876 | 1 |
+| 2400 | 2404.42 | 2500.20 | 2656.00 | 2407 / 2453 / 2471 | 0 |
+| 2400 with 1500 ms mock generation, zero viewers | 2405.94 | 2597.92 | 2629.38 | 2409 / 2444 / 2587 | 0 |
+
+Rejected 2800. The new ceiling and local target are 2400 ms, or about 25/minute and 36,000/day. The last run persisted 61 annotations including honest fallbacks when a mock single did not match the ball. From server after build, node scripts/cadence.mjs 2400 repeats that check. These finite runs cannot guarantee timing during outages, database stalls or deployment cold starts.
+
+### Real single-delivery Cloudflare checkpoint
+
+Read the latest 500 demo rows, choosing 11 examples without fan information. Computed event descriptions only went to Granite. The first 11 prompts (567 input / 51 output tokens) missed important facts. The second 11 (550 / 147) invented over endings and long-on shots. Short calls (528 / 33) passed 8/11. Three targeted calls (158 / 8) corrected wicket, wide and no-ball. Each returned HTTP 200. The table combines eight short calls and three revised umpire calls. This is an in-sample check, not a fresh holdout or sustained trial.
+
+| Sequence | Accepted output | Input | Output | ms |
+| ---: | --- | ---: | ---: | ---: |
+| 3375 | Single | 47 | 2 | 3431 |
+| 3376 | No Runs | 50 | 3 | 874 |
+| 3387 | Four Runs | 47 | 3 | 584 |
+| 3383 | Wicket | 51 | 3 | 3569 |
+| 3382 | Two Runs | 47 | 3 | 980 |
+| 3388 | Six Runs | 47 | 3 | 855 |
+| 3386 | Wide | 53 | 2 | 2003 |
+| 3405 | Three Runs | 47 | 3 | 762 |
+| 3481 | No-ball | 54 | 3 | 1213 |
+| 3839, innings one ends | Six Runs | 47 | 3 | 1691 |
+| 3840, innings two starts | Two Runs | 47 | 3 | 705 |
+
+Selected sample totals 537 input and 31 output tokens. Median latency 980 ms, mean 1515 ms, maximum 3569 ms. At 1542 input and 10158 output neurons per million tokens, estimated cost is 0.103905 neurons/ball, roughly 1.86 million tokens or 3741 neurons/day before Ask and failures. The earlier synthetic 0.278448 would have used 10,024/day at this cadence. The new estimate assumes this sample mix and stable pricing. No balance or actual 24-hour consumption was observed. See SECURITY_NOTES.md for sources and process-local safeguards.
+
+One synthetic score prompt returned 200 in 1046 ms. Compiled adapter verification returned validated AI source for a recorded four (717 ms, 47/3 tokens) and synthetic score (995 ms, 54/15). Phase 7B used Cloudflare only for real inference. No batching or secondary routing. The local server selects Cloudflare for both generation tasks. Public Gemini remains inactive.
+
+### Reliability and limits
+
+Two concurrent workers share a 32-item waiting queue. Post-commit listeners schedule work independently of sockets. Only whole event phrases matching the recorded outcome pass. Persistence changes only PENDING rows and only successful updates publish. A sweep every 15 seconds reads up to eight pending rows per match in the latest 32 sequences, plus deferred live work. Up to 64 failed writes retain generated text for a later database retry. One server process is assumed. Crash recovery may repeat an unfinished request or leave older history pending. No historical batch backfill.
+
+The final node scripts/verify-chat.mjs run used mocked AI with real Neon and loopback sockets. All 50 clients received six ordered deliveries each and correct settlement while inference was held. The 300 ball receipts measured p50/p95/max 7.91/9.64/10.56 ms after publication. The 300 delayed commentary receipts measured 1583.45/2215.80/2216.38 ms, including the artificial hold. Verified stored annotations, replay after sequence three, chat isolation and history, with zero owned fixtures remaining. These are local test measurements.
+
+M6 stays open for continuous genuine output. The compact calls are deliberately terse. Unsupported Ask language may be refused and even a factual paraphrase outside the accepted wording falls back. Manual browser, accessibility, sustained quota and public hosting checks are pending.
+
+### Phase 7B follow-up | Ask HTTP verification
+
+The running configuration selected Cloudflare. A pre-fix HTTP trace reproduced the local-only leader path and valid HTTP 200 provider responses that failed literal sentence matching. The revised Ask handler checks complete fact-specific sentence patterns, binds counts to their units and restores recorded leader names locally after validating anonymous wording. Fallback, refusal, sequence caching, timing and quota controls remain in place.
+
+Final POST /api/matches/demo/ask checks returned five grounded AI answers and zero fallbacks. History confirmed score 18/0 at sequence 4184, leader K. Ravi on 19 and last delivery one run at 4185, zero wickets at 4186 and three sixes at 4187. All four rows had AI commentary. The earlier live pass refused weather and injected instructions. The sample does not guarantee every model phrasing will pass. Empty innings and match result responses still use local facts. No browser interaction was automated.
+
+npm.cmd test passed 175 server and 27 client tests (202 total, up from 186). Both workspace type checks and production builds passed.

@@ -27,7 +27,7 @@ This file captures the non-negotiable rules, architecture decisions, and working
 | Backend | Node.js, Express, TypeScript, native WebSocket (`ws`) |
 | Database | PostgreSQL, Prisma ORM |
 | Auth | JWT (Bearer token), `bcrypt` password hashing |
-| AI | Gemini or Groq behind a provider-independent `AiProvider` interface |
+| AI | Cloudflare Workers AI, Gemini or Groq behind a provider-independent `AiProvider` interface |
 | Testing | Vitest, Supertest, WebSocket integration & 50+ client load tests |
 | Deployment | Vercel (frontend), persistent Node.js host (backend), managed PostgreSQL |
 
@@ -82,3 +82,9 @@ Do not swap these out (e.g., do not replace `ws` with Socket.io, do not replace 
 - Current shell (Windows PowerShell 5.1) blocks `npm.ps1` due to default ExecutionPolicy (`Restricted`).
 - Use `npm.cmd` (verified `11.21.3`) in commands unless the user explicitly chooses to change their PowerShell execution policy.
 - Current Node.js version is `v26.15.1` (bleeding edge — see `docs/IMPLEMENTATION_PLAN.md` for compatibility risks).
+
+## 7. Phase 7B operating rules
+
+- Run one persistent backend. Use the 2,400 ms simulator target or a shorter verified interval. Measure delivery **publication** gaps after database writes, including over settlement. Viewer count and AI availability never control the clock.
+- Keep Groq moderation independent. Cloudflare Granite is approved for single-delivery commentary and Ask. Gemini Ask requires documented audience, region and quota eligibility before public use. NVIDIA, automatic failover and batching remain off.
+- Treat the local AI budget as an estimate. Check the provider dashboard before deployment and after restarts. Retain only verified calls, with explicit fallback labels. Continuous genuine commentary is still an open M6 verification item.

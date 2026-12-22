@@ -5,10 +5,11 @@ import { env } from "./config/env.js";
 import { authRouter } from "./modules/auth/router.js";
 import { matches } from "./modules/matches/router.js";
 
-import { createProvider } from "./ai/provider.js";
+import { askRouter } from "./ai/ask.js";
+import { createProvider, type AiProvider } from "./ai/provider.js";
 import { chatRouter } from "./modules/chat/router.js";
 
-export function createApp(provider = createProvider()) {
+export function createApp(provider:AiProvider = createProvider()) {
   const app = express();
 
   app.use(
@@ -28,6 +29,8 @@ export function createApp(provider = createProvider()) {
   app.use("/api/auth", authRouter());
   app.use("/api/matches", matches);
   app.use("/api/matches", chatRouter(provider));
+
+  app.use("/api/matches", askRouter(provider.generate));
 
   // Consistent 404 handler for unknown routes
   app.use((_req: Request, res: Response) => {
