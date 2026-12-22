@@ -1,7 +1,7 @@
 export type User = { id: string; email: string; name: string; role: "FAN" | "ADMIN" };
 export type Session = { user: User; token: string };
 export const storageKey = "krikbuzz.access";
-const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+export const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
 export function validate(email: string, password: string, name?: string) {
   if (name !== undefined && (name.trim().length < 2 || name.trim().length > 60))

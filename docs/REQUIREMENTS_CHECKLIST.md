@@ -16,18 +16,20 @@ Status legend: `[ ]` Pending · `[~]` In Progress · `[x]` Verified with real te
 
 - [x] Live Neon signup, bcrypt comparison, login, session restoration and duplicate email enforcement (Prisma P2002 and HTTP 409). Temporary account removed and absence verified.
 
-Automated tests use isolated Prisma doubles. The admin success handler is test-only. See [Phase 2 evidence](AI_USAGE_LOG.md).
+Automated tests use isolated Prisma doubles. Phase 3 now tests the real admin simulation route with an isolated Prisma substitute. See [Phase 2 evidence](AI_USAGE_LOG.md).
 
 ## M2 — Live Feed
-- [ ] Always-live demo match seeded with exact ID `demo`
-- [ ] Generates at least one delivery every 3 seconds automatically
-- [ ] Loops continuously across cycles (`cycle` increments; `lastSeq` never resets)
-- [ ] Every delivery persisted in PostgreSQL with strictly increasing `seq`
-- [ ] Accurate runs, wickets, legal-ball overs (`X.Y`), and run rate (guarded against division by zero)
-- [ ] Correct wide handling (+1 extra + runs, does NOT increment legal ball count)
-- [ ] Correct no-ball handling (+1 extra + batter runs, does NOT increment legal ball count)
-- [ ] Match state and `lastSeq` survive server restart
-- [ ] Unit tests for `cricketMath` (normal runs, wickets, wides, no-balls, over completion, innings switch, cycle loop)
+- [x] Always-live demo match seeded with exact ID `demo`
+- [~] Generates at least one delivery every 3 seconds automatically
+- [x] Loops continuously across cycles (`cycle` increments; `lastSeq` never resets)
+- [x] Every delivery persisted in PostgreSQL with strictly increasing `seq`
+- [x] Accurate runs, wickets, legal-ball overs (`X.Y`), and run rate (guarded against division by zero)
+- [x] Correct wide handling (+1 extra + runs, does NOT increment legal ball count)
+- [x] Correct no-ball handling (+1 extra + batter runs, does NOT increment legal ball count)
+- [x] Match state and `lastSeq` survive server restart
+- [x] Unit tests for `cricketMath` (normal runs, wickets, wides, no-balls, over completion, innings switch, cycle loop)
+
+Neon sequences 1–81 and 175–209 met the three-second cadence internally. One 5,619 ms gap between 174 and 175 occurred during development reload testing. See [measured results and verification limits](AI_USAGE_LOG.md). Public dashboard polling is temporary.
 
 ## M3 — Realtime WebSocket
 - [ ] Native WebSocket server using `ws` at `/ws?matchId=<id>&since=<seq>`

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { authenticate, expiresAt, storageKey, validate, type Session } from "./auth";
 
+import MatchCentre from "./MatchCentre";
+
 function readToken() {
   try { return sessionStorage.getItem(storageKey); } catch { return null; }
 }
@@ -13,7 +15,9 @@ function message(error: unknown) {
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [checking, setChecking] = useState(true);
-  const [signup, setSignup] = useState(location.hash === "#signup");
+  const [page, setPage] = useState(location.hash);
+  const signup = page === "#signup";
+  const viewing = !["#login", "#signup", "#account"].includes(page);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -28,7 +32,7 @@ export default function App() {
 
   useEffect(() => {
     function navigate() {
-      setSignup(location.hash === "#signup");
+      setPage(location.hash);
       setVisible(false);
       if (location.hash === "#signup") setError("");
     }
@@ -53,7 +57,7 @@ export default function App() {
       if (location.hash === "#account") location.replace("#login");
       return;
     }
-    location.replace("#account");
+    if (!viewing) location.replace("#account");
     const expiry = expiresAt(session.token);
     let timer: number;
     function check() {
@@ -63,7 +67,7 @@ export default function App() {
     }
     check();
     return () => clearTimeout(timer);
-  }, [session, checking, signup]);
+  }, [session, checking, page, viewing]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,13 +83,21 @@ export default function App() {
       const value = await authenticate(signup ? "signup" : "login", { email, password, name });
       try { sessionStorage.setItem(storageKey, value.token); }
       catch { setError("Browser storage is off. Refreshing will sign you out."); }
+      location.hash = "match";
       setSession(value);
     } catch (err) { setError(message(err)); }
     finally { setBusy(false); }
   }
 
   return <main>
-    <header><i aria-hidden="true">///</i> Krikbuzz <strong>LIVE</strong></header>
+    <header><i aria-hidden="true">///</i> Krikbuzz <strong>LIVE</strong>
+      <nav>
+        {!viewing && <a href="#match">Match centre</a>}
+        {viewing && (session ? <><a href="#account">Account</a><button onClick={() => logout()}>Log out</button></>
+          : !checking && <a href="#login">Log in</a>)}
+      </nav>
+    </header>
+    {viewing ? <MatchCentre session={session} /> : <>
     <div className="layout">
       <aside aria-hidden="true">
         <div className="ball"><div /></div>
@@ -97,6 +109,7 @@ export default function App() {
             <small>{session.user.role} ACCOUNT</small>
             <h1>Hi, {session.user.name}.</h1>
             <p>{session.user.email}</p>
+            <a href="#match">Open match centre →</a>
             <button className="action" onClick={() => logout()}>Log out</button>
           </div> :
           <form onSubmit={submit} key={String(signup)} noValidate>
@@ -127,5 +140,6 @@ export default function App() {
         <p role="alert">{error}</p>
       </section>
     </div>
+    </>}
   </main>;
 }

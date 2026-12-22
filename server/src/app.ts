@@ -3,7 +3,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { env } from "./config/env.js";
 
 import { authRouter } from "./modules/auth/router.js";
-import { requireAuth, requireRole } from "./middleware/auth.js";
+import { matches } from "./modules/matches/router.js";
 
 export function createApp() {
   const app = express();
@@ -22,8 +22,7 @@ export function createApp() {
   });
 
   app.use("/api/auth", authRouter());
-  // The Phase 3 delivery handler will follow these guards.
-  app.post("/api/matches/:id/simulate", requireAuth, requireRole("ADMIN"));
+  app.use("/api/matches", matches);
 
   // Consistent 404 handler for unknown routes
   app.use((_req: Request, res: Response) => {

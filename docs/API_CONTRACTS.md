@@ -464,3 +464,11 @@ Every delivery **must** include `"type": "ball"` and `"seq": <increasing integer
 5. Drain `replayBuffer`, skipping any ball with `seq <= lastSentSeq` (prevents duplicates!).
 6. Switch socket to `LIVE` mode. All future live balls check `ball.seq > lastSentSeq` before sending.
 7. Client also deduplicates by `lastSeqRef` and reconnects with exponential backoff + jitter using `?matchId=demo&since=<lastSeq>`.
+
+## Phase 3 implementation notes
+
+- Public match snapshots include `firstInningsRuns`, `striker`, `nonStriker`, `bowler`, `result` and `previousResult`. Player fields are null at full time. The last chase score is visible as COMPLETED until the next delivery opens a new cycle. The list also recovers the previous result from both innings' last persisted deliveries. The final ball of innings one retains its original score while the returned match snapshot opens the chase.
+- Over numbers are one-based. `currentOver` tracks the most recently started over, initially 1. Before the first delivery `nextOpenOver` is 1. Even an opening wide starts the over. A wide or no-ball shows the upcoming ball position in `overLabel`, with `legalBallInOver: null`. The scoreboard `overs` counts legal balls only.
+- The history cursor is a decimal integer from 0 through 2147483647 (PostgreSQL Int). Omitting it starts at zero. Results cover all cycles after the cursor, ordered by sequence. Commentary remains null with source `pending` in this phase.
+- Simulation accepts no body or an empty object for a weighted random delivery. A nonempty body controls the delivery. Optional fields are `batterRuns` (integer 0–6), `extraType` (NONE, WIDE, NO_BALL), `isWicket` (boolean) and `additionalRuns` (integer 0–4, for wides only). Omitted fields default to zero, NONE or false. Wickets are bowled on legal dots. Wides cannot include batter runs. Invalid combinations, unknown fields and client-assigned sequences return 400.
+- The public match centre temporarily polls after a one-second pause between refreshes. It requests up to the latest 30 deliveries for display, discarding any newer than the snapshot until the next poll. Phase 4 will replace polling with native WebSocket streaming. The protocol section above describes planned behavior.
