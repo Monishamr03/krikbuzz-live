@@ -5,14 +5,18 @@ Status legend: `[ ]` Pending · `[~]` In Progress · `[x]` Verified with real te
 ---
 
 ## M1 — Authentication
-- [ ] `POST /api/auth/signup` accepts `{email, password, name}` and returns `{token, user}`
-- [ ] `POST /api/auth/login` accepts `{email, password}` and returns `{token, user}`
-- [ ] Passwords hashed with `bcrypt` (never stored or returned in plaintext)
-- [ ] Bearer JWT verification middleware on protected routes
-- [ ] `FAN` and `ADMIN` roles enforced strictly on the server
-- [ ] Users cannot assign themselves `ADMIN` (client-supplied `role` ignored on signup)
-- [ ] `POST /api/matches/:id/simulate` returns `401` if unauthenticated and `403` for `FAN`
-- [ ] Automated Supertest tests covering signup, login, bad password, duplicate email, role escalation attempt, and admin-only route guard
+- [x] `POST /api/auth/signup` accepts `{email, password, name}` and returns `{token, user}`
+- [x] `POST /api/auth/login` accepts `{email, password}` and returns `{token, user}`
+- [x] Passwords hashed with `bcrypt` (never stored or returned in plaintext)
+- [x] Bearer JWT verification middleware on protected routes
+- [x] `FAN` and `ADMIN` roles enforced strictly on the server
+- [x] Users cannot assign themselves `ADMIN` (client-supplied `role` ignored on signup)
+- [x] `POST /api/matches/:id/simulate` returns `401` if unauthenticated and `403` for `FAN`
+- [x] Automated Supertest tests covering signup, login, bad password, duplicate email, role escalation attempt, and admin-only route guard
+
+- [x] Live Neon signup, bcrypt comparison, login, session restoration and duplicate email enforcement (Prisma P2002 and HTTP 409). Temporary account removed and absence verified.
+
+Automated tests use isolated Prisma doubles. The admin success handler is test-only. See [Phase 2 evidence](AI_USAGE_LOG.md).
 
 ## M2 — Live Feed
 - [ ] Always-live demo match seeded with exact ID `demo`
@@ -92,7 +96,7 @@ Status legend: `[ ]` Pending · `[~]` In Progress · `[x]` Verified with real te
 - [ ] `README.md` (overview, setup, env vars, test logins, feature status, test instructions, AI usage log)
 - [ ] `ARCHITECTURE.md` (diagram, data model, API design, reconnection, AI grounding, security, scaling trade-offs)
 - [ ] `server/.env.example` & `client/.env.example` (no real secrets!)
-- [ ] Strict TypeScript passes (`tsc --noEmit`) for server & client
+- [x] Strict TypeScript passes (`tsc --noEmit`) for server & client
 - [ ] Production frontend deployed on Vercel + persistent Node.js backend + managed Postgres
 
 ## Optional Features (Only After M1–M7 Are Verified)

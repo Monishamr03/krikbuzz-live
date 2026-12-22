@@ -1,23 +1,85 @@
 @import "tailwindcss";
 
-/* Editorial stadium palette tokens — expanded in Phase 7 */
-@theme {
-  --color-pitch-bg: #0e1512;
-  --color-pitch-surface: #16211c;
-  --color-pitch-border: #26362e;
-  --color-chalk: #f4f1ea;
-  --color-chalk-muted: #a6b0aa;
-  --color-turf-accent: #2f9e66;
-  --color-signal-boundary: #e5a93c;
-  --color-signal-wicket: #d94c4c;
+:root {
+  color-scheme: dark;
+  --mint: #54edaa;
+  --muted: #a9b9b4;
+  font-family: "Segoe UI", system-ui, sans-serif;
 }
-
-@layer base {
-  html,
-  body {
-    min-height: 100%;
-    background-color: var(--color-pitch-bg);
-    color: var(--color-chalk);
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+main { min-height: 100svh; background: #0b1011; color: #f6f5ea; }
+header {
+  display: flex; align-items: center; gap: .5rem;
+  height: 5rem; padding-inline: 6vw; border-bottom: 1px solid #293031;
+  font: italic 900 1.5rem Arial, sans-serif; letter-spacing: -.06em;
+}
+header i { color: var(--mint); letter-spacing: -.12em; margin-right: .25rem; }
+header strong {
+  background: var(--mint); color: #091812; font: 900 .65rem Arial;
+  letter-spacing: .1em; padding: .24rem .35rem; border-radius: 2px;
+}
+.layout { display: grid; min-height: calc(100svh - 5rem); align-items: center; }
+aside { display: none; }
+section { width: min(88%, 25rem); margin: 3rem auto; min-width: 0; }
+small {
+  display: flex; align-items: center; gap: .7rem; color: var(--mint);
+  font: bold .73rem monospace; text-transform: uppercase; letter-spacing: .16em;
+}
+small::before { content: ""; width: 2rem; height: 2px; background: currentColor; }
+h1 { font-size: clamp(2rem, 7vw, 2.8rem); font-weight: 750; letter-spacing: -.055em; line-height: 1.1; margin: 1rem 0 .65rem; }
+section p { color: var(--muted); font-size: .95rem; }
+fieldset { margin-top: 2rem; min-width: 0; }
+label { display: block; font-weight: 600; font-size: .9rem; margin-top: 1.25rem; }
+label:first-child { margin-top: 0; }
+input {
+  display: block; width: 100%; height: 3.25rem; padding: 0 .95rem;
+  background: #151c1d; border: 1px solid #455352; border-radius: .4rem;
+  color: white; font-size: 1rem; font-weight: 400; margin-top: .5rem;
+}
+input::placeholder { color: #94a19d; }
+#password { padding-right: 4.5rem; }
+button, a { cursor: pointer; font-weight: 700; color: var(--mint); }
+.toggle { position: absolute; right: 0; inset-block: 0; padding-inline: 1rem; font-size: .87rem; }
+.action {
+  width: 100%; display: flex; justify-content: space-between; align-items: center;
+  height: 3.4rem; padding: 0 1.2rem; margin-top: 1.7rem; border-radius: .4rem;
+  background: var(--mint); color: #072419;
+}
+.action span { font-size: 1.5rem; }
+.action:hover { background: #8affc9; }
+:disabled { cursor: wait; opacity: .75; }
+:focus-visible { outline: 3px solid #fff4be; outline-offset: 3px; }
+.switch { margin-top: 1.4rem; text-align: center; }
+a:hover { text-decoration: underline; }
+[role=alert]:not(:empty) { margin-top: 1rem; color: #ffac9f; }
+@media (prefers-reduced-motion: no-preference) {
+  .action span { transition: transform .18s ease; }
+  .action:hover span { transform: translateX(.25rem); }
+  form { animation: enter .22s ease-out; }
+  @keyframes enter { from { opacity: .4; transform: translateY(5px); } }
+}
+@media (min-width: 56rem) {
+  .layout { grid-template-columns: 49% 51%; }
+  aside {
+    display: flex; align-items: flex-end; align-self: stretch; overflow: hidden;
+    position: relative; isolation: isolate; background: #073b2d; padding: 6vw;
+    min-height: 38rem;
   }
+  aside::before {
+    content: ""; position: absolute; inset: 0; z-index: -2;
+    background: repeating-radial-gradient(ellipse at 110% -20%, transparent 0 32px, #6ddfac30 33px, transparent 34px);
+  }
+  aside p { font: italic 900 clamp(4rem, 6vw, 8rem)/.96 Arial, sans-serif; letter-spacing: -.08em; }
+  em { color: var(--mint); }
+  .ball {
+    width: min(32vw, 44vh); aspect-ratio: 1; position: absolute; right: 8%; top: 6%;
+    border-radius: 50%; overflow: hidden; transform: rotate(-34deg); z-index: -1;
+    background: radial-gradient(circle at 66% 28%, #9bffcf, #0eb979 35%, #035035 67%, #012017 82%);
+    box-shadow: inset -4px 3px 6px #caffdb80, 0 2rem 4rem #00120f88;
+  }
+  .ball div {
+    position: absolute; width: 125%; height: 70%; top: -12%; left: -12%;
+    border-radius: 50%; outline: 3px dashed #edffdb; outline-offset: 5px;
+    border-bottom: 4px solid #053923; box-shadow: 0 2px #95ffbd;
+  }
+  .ball div::after { content: ""; position: absolute; inset: 7px; border-radius: 50%; border: 3px dashed #edffdb; }
 }

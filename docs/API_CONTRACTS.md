@@ -337,6 +337,7 @@ All required endpoints and message formats below are **locked** to match competi
 
 ## 2. Helper Endpoints (Additive Only — Do Not Alter Required Routes)
 
+- `GET /api/auth/me` requires a Bearer token and returns `{ "user": { "id": "...", "email": "...", "name": "...", "role": "FAN" } }` with the current server role. Missing, invalid or expired tokens return 401. Signup and login share a 10-request per minute IP limit (429 with Retry-After).
 - `GET /api/matches/:id/predictions/me` *(Auth required)* — returns the logged-in fan's predictions for the current match & cycle so the UI can show locked/pending/scored states after refresh.
 - `GET /api/matches/:id/chat?limit=50` *(Public)* — returns recent approved chat history so messages persist across page reloads.
 
