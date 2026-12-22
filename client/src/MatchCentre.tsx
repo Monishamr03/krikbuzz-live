@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { base, type Session } from "./auth";
 import { chase, describe, label, type Ball } from "./cricket";
-import { followDemo, type Snapshot, type Status } from "./stream";
+import { followDemo, type Snapshot, type Status, type Standing } from "./stream";
+import Predictions from "./Predictions";
 import "./match.css";
 
 const endpoint = base + "/api/matches";
@@ -42,7 +43,8 @@ function Indicator({ ball }: { ball: Ball }) {
 export default function MatchCentre({ session }: { session: Session | null }) {
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>("Connecting");
-  useEffect(() => followDemo(setData, setStatus), []);
+  const [sync, setSync] = useState<{ rows?: Standing[] }>({});
+  useEffect(() => followDemo(setData, setStatus, rows => setSync({ rows })), []);
   if (!data) return <div className="centre" role="status">{status} · {status === "Connecting" ? "Loading match centre…" : "Score unavailable"}</div>;
   const { match: m, balls } = data;
   const pursuit = chase(m);
@@ -82,6 +84,7 @@ export default function MatchCentre({ session }: { session: Session | null }) {
           <dt>Bowling</dt><dd>{m.bowler}</dd>
         </dl>}
         {session?.user.role === "ADMIN" && <Controls token={session.token}/>}
+        <Predictions key={session?.user.id ?? "guest"} match={m} session={session} sync={sync} status={status}/>
       </div>
       <div className="timeline">
         <h2>Ball by ball</h2>

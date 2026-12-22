@@ -46,16 +46,18 @@ Neon sequences 1–81 and 175–209 met the three-second cadence internally. One
 Phase 4 measured 50 loopback clients and 1,600 receipts with a maximum latency of 88.944 ms. See [test scope and timing](AI_USAGE_LOG.md).
 
 ## M4 — Predictions & Leaderboard
-- [ ] Buckets supported: `0-5`, `6-10`, `11+`
-- [ ] `POST /api/matches/:id/predictions` accepts `{innings, over, bucket}`
-- [ ] Locks predictions when the over begins (atomic transaction check)
-- [ ] One prediction per fan per over enforced at DB level (`@@unique([matchId, cycle, userId, innings, over])`)
-- [ ] Safe under concurrent duplicate requests (returns clean `409 Conflict`)
-- [ ] Unique across demo match cycles (same fan can predict same over in Cycle 2)
-- [ ] Scoring: `10` exact bucket, `3` adjacent bucket, `0` otherwise
-- [ ] Automatic over scoring when 6th legal ball commits (no double-scoring)
-- [ ] Realtime leaderboard updates pushed over WebSocket + `GET /api/matches/:id/leaderboard`
-- [ ] Unit + integration tests for bucket scoring, lock boundary, concurrent duplicates, and cycle rollover
+- [x] Buckets supported: `0-5`, `6-10`, `11+`
+- [x] `POST /api/matches/:id/predictions` accepts `{innings, over, bucket}`
+- [x] Locks predictions when the over begins (atomic transaction check)
+- [x] One prediction per fan per over enforced at DB level (`@@unique([matchId, cycle, userId, innings, over])`)
+- [x] Safe under concurrent duplicate requests (returns clean `409 Conflict`)
+- [x] Unique across demo match cycles (same fan can predict same over in Cycle 2)
+- [x] Scoring: `10` exact bucket, `3` adjacent bucket, `0` otherwise
+- [x] Automatic over scoring when 6th legal ball commits (no double-scoring)
+- [x] Realtime leaderboard updates pushed over WebSocket + `GET /api/matches/:id/leaderboard`
+- [x] Unit + integration tests for bucket scoring, lock boundary, concurrent duplicates, and cycle rollover
+
+Phase 5 evidence is in [AI_USAGE_LOG.md](AI_USAGE_LOG.md). The controlled Neon check used temporary fixtures, two cycles and 50 local WebSocket clients. Incomplete overs are excluded from scores. Manual browser verification remains pending.
 
 ## M5 — Fan Chat
 - [ ] `POST /api/matches/:id/chat` accepts `{text}`

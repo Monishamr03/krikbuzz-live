@@ -2,6 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { listMatches, missedBalls, recordDelivery } from "./service.js";
+import { buckets, personal, standings, submit } from "../predictions/service.js";
+import { prisma } from "../../db/prisma.js";
 
 const matchId = z.string().trim().min(1).max(128).regex(/^[\w-]+$/);
 const query = z.strictObject({
@@ -16,6 +18,44 @@ const controlled = z.strictObject({
   (d.extraType === "WIDE" ? !d.batterRuns : !d.additionalRuns));
 
 export const matches = Router();
+const pick = z.strictObject({
+  innings: z.int().min(1).max(2), over: z.int().positive().max(2147483647), bucket: z.enum(buckets),
+});
+const cycle = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.int().max(2147483647)).optional();
+matches.post("/:id/predictions", requireAuth, requireRole("FAN"), async (req, res) => {
+  const id = matchId.safeParse(req.params.id);
+  const body = pick.safeParse(req.body);
+  const expected = cycle.safeParse(req.get("X-Match-Cycle"));
+  if (!id.success || !body.success || !expected.success || Object.keys(req.query).length) {
+    res.status(400).json({ error: "Invalid prediction." });
+    return;
+  }
+  const result = await submit(id.data, res.locals.user.id, body.data, expected.data);
+  res.status(result.status).json(result.body);
+});
+matches.get("/:id/predictions/me", requireAuth, requireRole("FAN"), async (req, res) => {
+  const id = matchId.safeParse(req.params.id);
+  if (!id.success || Object.keys(req.query).length) {
+    res.status(400).json({ error: "Invalid request." });
+    return;
+  }
+  const data = await personal(id.data, res.locals.user.id);
+  res.set("Cache-Control", "private, no-store");
+  if (!data) res.status(404).json({ error: "Match not found." });
+  else res.json(data);
+});
+matches.get("/:id/leaderboard", async (req, res) => {
+  const id = matchId.safeParse(req.params.id);
+  if (!id.success || Object.keys(req.query).length) {
+    res.status(400).json({ error: "Invalid request." });
+    return;
+  }
+  if (!await prisma.match.findUnique({ where: { id: id.data }, select: { id: true } })) {
+    res.status(404).json({ error: "Match not found." });
+    return;
+  }
+  res.json({ matchId: id.data, leaderboard: await standings(prisma, id.data) });
+});
 matches.get("/", async (_req, res) => {
   res.json({ matches: await listMatches() });
 });

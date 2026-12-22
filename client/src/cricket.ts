@@ -1,4 +1,5 @@
 export type Match = {
+  nextOpenOver: number | null; currentOver: number;
   id: string; title: string; cycle: number; currentInnings: number; lastSeq: number;
   battingTeam: string; bowlingTeam: string; maxOversPerInnings: number;
   runs: number; wickets: number; overs: string; runRate: number; legalBallsBowled: number;

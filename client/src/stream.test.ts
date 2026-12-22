@@ -37,9 +37,10 @@ async function start() {
     .mockResolvedValueOnce(Response.json({balls:[{seq:1,cycle:1},{seq:2,cycle:2}]}));
   vi.stubGlobal("fetch",fetch);
   const update = vi.fn(), status = vi.fn();
-  stop = followDemo(update,status);
+  const refresh = vi.fn();
+  stop = followDemo(update,status,refresh);
   await vi.advanceTimersByTimeAsync(0);
-  return {update,status,fetch,network,browser,ws:Socket.all[0]!};
+  return {update,status,refresh,fetch,network,browser,ws:Socket.all[0]!};
 }
 
 it("uses snapshot cursor, ignores overlap and stale sockets, retries a gap without polling",async () => {
@@ -91,4 +92,17 @@ it("backs off with jitter on consecutive failed connections",async () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(Socket.all).toHaveLength(3);
   } finally { random.mockRestore(); }
+});
+
+it("refreshes on ready and applies only leaderboard updates at the current ball",async () => {
+  const {ws,refresh,update} = await start();
+  const emit = (event:object) => ws.onmessage?.({data:JSON.stringify({matchId:"demo",...event})});
+  emit({type:"match_state",event:"ready",lastSeq:1});
+  expect(refresh).toHaveBeenCalledWith();
+  ws.emit(2);
+  emit({type:"leaderboard",asOfSeq:1,leaderboard:[]});
+  expect(refresh).toHaveBeenCalledTimes(1);
+  emit({type:"leaderboard",asOfSeq:2,leaderboard:[{rank:1}]});
+  expect(refresh).toHaveBeenLastCalledWith([{rank:1}]);
+  expect(update).toHaveBeenCalledTimes(2);
 });

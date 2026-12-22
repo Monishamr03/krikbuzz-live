@@ -171,7 +171,7 @@ All required endpoints and message formats below are **locked** to match competi
 
 ### 1.6 Submit Prediction
 `POST /api/matches/:id/predictions`  
-- **Auth:** Required (`Authorization: Bearer <token>`, any authenticated user).
+- **Auth:** Required (`Authorization: Bearer <token>`, FAN only).
 - **Request Body:**
   ```json
   {
@@ -185,7 +185,7 @@ All required endpoints and message formats below are **locked** to match competi
   - `over`: integer (`1` to `match.maxOversPerInnings`).
   - `bucket`: strictly one of `"0-5"`, `"6-10"`, `"11+"`.
   - Server attaches `userId` from JWT and `cycle` from `Match.cycle` inside a DB transaction.
-  - **Lock rule:** Rejected with `409 Conflict` if the over has already started or finished (i.e., `innings < match.currentInnings`, or `innings === match.currentInnings && over <= match.currentOver`).
+  - **Lock rule:** Only the current innings and its exact `nextOpenOver` qualify. Over 1 opens before any delivery in an innings. The first delivery, including a wide or no-ball, closes that over and opens the next if one remains. Completed matches have no window. Wrong innings, skipped and expired windows return 409.
   - **Uniqueness rule:** Rejected with `409 Conflict` if the user already predicted `(matchId, cycle, innings, over)`.
 - **Response `201 Created`:**
   ```json
@@ -211,7 +211,7 @@ All required endpoints and message formats below are **locked** to match competi
   - Exact match → **10 points**
   - Adjacent bucket (`0-5` ↔ `6-10`, or `6-10` ↔ `11+`) → **3 points**
   - Opposite bucket (`0-5` ↔ `11+`) → **0 points**
-- **Error Statuses:** `400` invalid input, `401` missing/invalid token, `404` match not found, `409` over locked or duplicate prediction.
+- **Error Statuses:** `400` invalid input, `401` missing/invalid token, `403` non-fan, `404` match not found, `409` over locked or duplicate prediction.
 
 ---
 
@@ -228,6 +228,7 @@ All required endpoints and message formats below are **locked** to match competi
         "userId": "clx...",
         "name": "Aarav",
         "points": 23,
+        "accuracy": 66.67,
         "scoredCount": 3,
         "exactHits": 2,
         "adjacentHits": 1
@@ -235,7 +236,7 @@ All required endpoints and message formats below are **locked** to match competi
     ]
   }
   ```
-  - Sorted by `points DESC`, then `exactHits DESC`, then `name ASC`.
+  - Sorted by `points DESC`, then `exactHits DESC`, then `name ASC`, then `userId ASC`. Accuracy is 100 × exactHits / scoredCount rounded to two decimal places.
   - Accumulates scored predictions for the match across cycles so scores are never wiped when the demo loops.
 - **Error Statuses:** `404` match not found.
 
@@ -420,6 +421,8 @@ Every delivery **must** include `"type": "ball"` and `"seq": <increasing integer
 {
   "type": "leaderboard",
   "matchId": "demo",
+  "cycle": 1,
+  "asOfSeq": 19,
   "scoredInnings": 1,
   "scoredOver": 3,
   "actualRuns": 9,
@@ -430,6 +433,7 @@ Every delivery **must** include `"type": "ball"` and `"seq": <increasing integer
       "userId": "clx...",
       "name": "Aarav",
       "points": 23,
+      "accuracy": 66.67,
       "scoredCount": 3,
       "exactHits": 2,
       "adjacentHits": 1
@@ -474,7 +478,7 @@ Every delivery **must** include `"type": "ball"` and `"seq": <increasing integer
 
 ## Phase 4 implementation notes
 
-The public read-only stream implements A and a ready message under E. B, C and D remain future work. Browser clients use the API origin or the Vite proxy, with wss on HTTPS.
+The public read-only stream implements A and a ready message under E. Phase 5 adds D. B and C remain future work. Browser clients use the API origin or the Vite proxy, with wss on HTTPS.
 
 - Use one matchId (1–128 ASCII letters, digits, underscores or hyphens) and at most one since (decimal 0–2147483647, default 0). Extra parameters, invalid values and future cursors close with 4400. Unknown matches close with 4404. The path must be /ws.
 - Each flat ball message above also includes a match object with the post-delivery scoreboard, players and result. The client carries previousResult forward from HTTP or the preceding full-time frame. A final first-innings ball and its chase scoreboard can have different innings numbers.
@@ -482,3 +486,14 @@ The public read-only stream implements A and a ready message under E. B, C and D
 - After draining, send {"type":"match_state","event":"ready","matchId":"demo","lastSeq":15} with the actual cursor. This control message never advances the client cursor. Only consecutive ball frames advance it.
 - Ping every 30 seconds and terminate peers still awaiting pong on the next check. Client messages close with 1008 (oversized frames may close with 1009). More than 512 buffered deliveries or a send exceeding the 1 MiB queue budget closes with 1013. Shutdown uses 1001.
 - The dashboard loads the newest 30 balls through the HTTP snapshot sequence and opens the stream from that cursor. It keeps the last score on disconnect, retries with jitter up to 15 seconds, and reconnects on gaps or 15 seconds of silence. The timeline shows up to 30 balls in the current cycle.
+
+## Phase 5 prediction and leaderboard details
+
+- POST accepts only the three fields in §1.6. The dashboard optionally sends X-Match-Cycle as a stale-window check. A mismatch returns 409. The server always assigns the stored cycle from the locked match row. Without the header, the request applies to the current server window.
+- Both a delivery and a prediction acquire SELECT FOR UPDATE on the same match. The writer holding the lock first determines which window applies. The existing unique key includes match, cycle, fan, innings and over. A duplicate insert returns 409.
+- The sixth legal ball triggers a sum of totalRuns across all rows in that over, including extras. In the delivery transaction a single conditional update changes only OPEN rows to SCORED and stores actualRuns, actualBucket, pointsAwarded and scoredAt. A retry cannot award points again. Settlement uses the saved ball’s cycle and innings even when the match has already advanced to the chase.
+- An innings ending before six legal balls leaves unfinished and unplayed picks unscored. They stay OPEN in storage with null points and are excluded from rankings and accuracy. The private endpoint flags them as unscored once the innings ends. Expired windows never reopen in that cycle.
+- GET /api/matches/:id/predictions/me requires FAN authentication. The response contains cycle and predictions for this fan in that cycle, newest innings and over first. Each row includes the §1.6 response fields plus actualRuns, actualBucket and unscored. The dashboard derives submitted versus locked from the current window. The endpoint disables caching.
+- The public leaderboard aggregates SCORED rows across cycles. Fans without settlements are absent. Rank starts at 1. The only public user fields are userId and display name.
+- When settlement changes rows, the server sends the ball first and then the §3.D leaderboard message after commit. It includes cycle, asOfSeq (the final ball sequence), scoredInnings, scoredOver, actualRuns and actualBucket. The leaderboard frame does not advance the ball cursor. No private picks or credentials are broadcast.
+- Reconnect replays balls. At every ready message the dashboard reloads standings and the signed-in fan’s current picks over HTTP. Each new settlement replaces the displayed standings and refreshes private results. No historical leaderboard frames are required.

@@ -1,5 +1,6 @@
 import type { Ball, Match, Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma.js";
+import { nextOver, settle } from "../predictions/service.js";
 import { figures, players, randomDelivery, result, score, type Delivery } from "./engine.js";
 
 export function ballView(ball: Ball) {
@@ -23,10 +24,9 @@ async function innings(tx: Prisma.TransactionClient, m: Match) {
 
 function matchView(m: Match, history: Awaited<ReturnType<typeof innings>>) {
   const complete = m.status === "COMPLETED";
-  const next = history.length ? m.currentOver + 1 : 1;
   return {
     ...m, ...figures(m.runs, m.legalBallsBowled), result: result(m),
-    nextOpenOver: complete || next > m.maxOversPerInnings ? null : next,
+    nextOpenOver: nextOver(m, history.length > 0),
     ...complete ? { striker: null, nonStriker: null, bowler: null } : players(m, history),
   };
 }
@@ -65,6 +65,7 @@ export async function missedBalls(matchId: string, since: number) {
 }
 
 export type DeliveryEvent = {
+  settlement?: Awaited<ReturnType<typeof settle>>;
   type: "ball"; matchId: string; seq: number;
   ball: ReturnType<typeof ballView>; match: ReturnType<typeof matchView>;
 };
@@ -130,7 +131,8 @@ export async function recordDelivery(id: string, input?: Delivery, minimumGapMs 
       where: { id: matchId }, data: { ...state, updatedAt: dbNow },
     });
     const sameInnings = ball.innings === snapshot.currentInnings;
-    return { ball: ballView(saved), match: matchView(snapshot, sameInnings ? [...history, saved] : []) };
+    return { ball: ballView(saved), match: matchView(snapshot, sameInnings ? [...history, saved] : []),
+      settlement: await settle(tx, saved) };
   });
 
   if (committed) {
@@ -139,5 +141,5 @@ export async function recordDelivery(id: string, input?: Delivery, minimumGapMs 
       try { notify(event); } catch { console.error("Delivery listener failed"); }
     }
   }
-  return committed;
+  return committed && { ball: committed.ball, match: committed.match };
 }

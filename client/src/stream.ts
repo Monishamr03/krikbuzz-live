@@ -23,7 +23,12 @@ async function initial(signal: AbortSignal): Promise<Snapshot> {
   return { match, balls: recent.filter(b => b.cycle === match.cycle) };
 }
 
-export function followDemo(update: (data: Snapshot) => void, status: (value: Status) => void) {
+export type Standing = {
+  userId: string; rank: number; name: string; points: number; scoredCount: number;
+  exactHits: number; accuracy: number;
+};
+export function followDemo(update: (data: Snapshot) => void, status: (value: Status) => void,
+  refresh?: (rows?: Standing[]) => void) {
   let data: Snapshot | undefined;
   let failures = 0;
   let timer: number | undefined;
@@ -77,7 +82,12 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
             if (event.lastSeq !== old.lastSeq) return retry();
             failures = 0;
             status("Live");
+            refresh?.();
             watchdog();
+            return;
+          }
+          if (event.type === "leaderboard") {
+            if (event.asOfSeq === old.lastSeq && Array.isArray(event.leaderboard)) refresh?.(event.leaderboard);
             return;
           }
           if (event.type !== "ball") return;

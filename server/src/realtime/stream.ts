@@ -50,12 +50,14 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
     function send(event: DeliveryEvent) {
       if (event.seq !== cursor + 1) throw new Error("Sequence gap");
       const data = frame(event);
-      if (socket.bufferedAmount + Buffer.byteLength(data) > maxBytes) {
+      const board = event.settlement && JSON.stringify(event.settlement);
+      if (socket.bufferedAmount + Buffer.byteLength(data) + Buffer.byteLength(board ?? "") > maxBytes) {
         socket.close(1013, "Reconnect from last received sequence");
         return;
       }
       socket.send(data);
       cursor = event.seq;
+      if (board) socket.send(board);
     }
 
     // Register before the first await, including the match lookup.
@@ -78,7 +80,7 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
         if (cursor > match.lastSeq) return socket.close(4400, "Future sequence");
         for await (const event of replay(match, cursor)) {
           if (!open()) return;
-          send(event);
+          send(pending.get(event.seq) ?? event);
           if (!open()) return;
         }
         if (!open()) return;
