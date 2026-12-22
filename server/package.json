@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "load:ws": "node scripts/load.mjs",
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
@@ -23,6 +24,7 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.7.6",
     "jose": "^6.3.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -31,6 +33,7 @@
     "@types/express": "^5.0.3",
     "@types/node": "^22.18.0",
     "@types/supertest": "^6.0.3",
+    "@types/ws": "^8.18.2",
     "prisma": "^6.16.2",
     "supertest": "^7.1.4",
     "tsx": "^4.20.5",

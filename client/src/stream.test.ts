@@ -1,0 +1,94 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { followDemo } from "./stream";
+
+vi.mock("./auth", () => ({ base: "" }));
+
+class Socket {
+  onclose?: () => void;
+  static all: Socket[] = [];
+  url: URL;
+  closed = false;
+  constructor(url: URL) { this.url = url; Socket.all.push(this); }
+  close() { this.closed = true; }
+  onmessage?: (event: { data: string }) => void;
+  emit(seq: number, cycle = 1) {
+    this.onmessage?.({data: JSON.stringify({type:"ball", seq, cycle, matchId:"demo",
+      match: { id:"demo", lastSeq:seq, cycle, runRate:1 }})});
+  }
+}
+let stop: () => void;
+afterEach(() => {
+  stop();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Socket.all = [];
+});
+
+async function start() {
+  vi.useFakeTimers();
+  const network = { onLine: true };
+  const browser = Object.assign(new EventTarget(), {
+    location: { href:"https://example.org/" }, setTimeout, clearTimeout,
+  });
+  vi.stubGlobal("window", browser);
+  vi.stubGlobal("navigator", network);
+  vi.stubGlobal("WebSocket", Socket);
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({matches:[{id:"demo",lastSeq:1,cycle:1,result:"Tie"}]}))
+    .mockResolvedValueOnce(Response.json({balls:[{seq:1,cycle:1},{seq:2,cycle:2}]}));
+  vi.stubGlobal("fetch",fetch);
+  const update = vi.fn(), status = vi.fn();
+  stop = followDemo(update,status);
+  await vi.advanceTimersByTimeAsync(0);
+  return {update,status,fetch,network,browser,ws:Socket.all[0]!};
+}
+
+it("uses snapshot cursor, ignores overlap and stale sockets, retries a gap without polling",async () => {
+  const {ws,update,fetch,status} = await start();
+  expect(ws.url.href).toBe("wss://example.org/ws?matchId=demo&since=1");
+  expect(update.mock.calls[0]![0].balls).toHaveLength(1);
+  ws.onmessage?.({data:JSON.stringify({type:"match_state",event:"ready",matchId:"demo",lastSeq:1})});
+  expect(status).toHaveBeenLastCalledWith("Live");
+  ws.emit(2,2);
+  ws.emit(2,2);
+  ws.emit(4,2);
+  ws.emit(3,2);
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(update.mock.calls[1]![0]).toMatchObject({match:{previousResult:"Tie"},balls:[{seq:2}]});
+  expect(ws.closed).toBe(true);
+  expect(status).toHaveBeenLastCalledWith("Reconnecting");
+  await vi.advanceTimersByTimeAsync(501);
+  expect(Socket.all[1]!.url.searchParams.get("since")).toBe("2");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("keeps score offline, resumes online, times out silent sockets and stops retries",async () => {
+  const {ws,network,browser,status,update} = await start();
+  network.onLine = false;
+  browser.dispatchEvent(new Event("offline"));
+  expect(status).toHaveBeenLastCalledWith("Offline");
+  expect(ws.closed).toBe(true);
+  network.onLine = true;
+  browser.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(Socket.all[1]!.closed).toBe(true);
+  expect(update).toHaveBeenCalledTimes(1);
+  stop();
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(Socket.all).toHaveLength(2);
+});
+
+it("backs off with jitter on consecutive failed connections",async () => {
+  const {ws} = await start();
+  const random = vi.spyOn(Math,"random").mockReturnValue(0.5);
+  try {
+    ws.onclose?.();
+    await vi.advanceTimersByTimeAsync(374);
+    expect(Socket.all).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    Socket.all[1]!.onclose?.();
+    await vi.advanceTimersByTimeAsync(749);
+    expect(Socket.all).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(Socket.all).toHaveLength(3);
+  } finally { random.mockRestore(); }
+});

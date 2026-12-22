@@ -1,0 +1,106 @@
+import { base } from "./auth";
+import type { Match, Ball } from "./cricket";
+
+export type Snapshot = { match: Match; balls: Ball[] };
+export type Status = "Connecting" | "Live" | "Reconnecting" | "Offline";
+
+async function initial(signal: AbortSignal): Promise<Snapshot> {
+  async function read(path: string) {
+    const response = await fetch(base + "/api/matches" + path, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]), cache: "no-store",
+    });
+    if (!response.ok) throw new Error();
+    return response.json();
+  }
+  const { matches }: { matches: Match[] } = await read("");
+  const match = matches.find(m => m.id === "demo");
+  if (!match) throw new Error();
+  const since = Math.max(0, match.lastSeq - 30);
+  const { balls }: { balls: Ball[] } = match.lastSeq ? await read("/demo/balls?since=" + since) : { balls: [] };
+  // Anything newer belongs to the WebSocket replay, even if HTTP already saw it.
+  const recent = balls.filter(b => b.seq <= match.lastSeq);
+  if (recent.length !== match.lastSeq - since || recent.some((b,i) => b.seq !== since+i+1)) throw new Error();
+  return { match, balls: recent.filter(b => b.cycle === match.cycle) };
+}
+
+export function followDemo(update: (data: Snapshot) => void, status: (value: Status) => void) {
+  let data: Snapshot | undefined;
+  let failures = 0;
+  let timer: number | undefined;
+  let controller: AbortController | undefined;
+  let socket: WebSocket | undefined;
+
+  function cancel() {
+    window.clearTimeout(timer);
+    controller?.abort();
+    socket?.close();
+    socket = undefined;
+  }
+  function retry() {
+    cancel();
+    if (!navigator.onLine) return status("Offline");
+    status("Reconnecting");
+    const delay = Math.min(15000, 500 * 2 ** Math.min(failures++, 5));
+    timer = window.setTimeout(connect, delay * (0.5 + Math.random() * 0.5));
+  }
+  async function connect() {
+    cancel();
+    if (!navigator.onLine) return status("Offline");
+    status(data || failures ? "Reconnecting" : "Connecting");
+    controller = new AbortController();
+    const { signal } = controller;
+    try {
+      if (!data) {
+        const snapshot = await initial(signal);
+        if (signal.aborted) return;
+        data = snapshot;
+        update(data);
+      }
+      const url = new URL(base + "/ws", window.location.href);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      url.search = "?matchId=demo&since=" + data.match.lastSeq;
+      const ws = socket = new WebSocket(url);
+      // A broken network may leave a browser socket half-open.
+      function watchdog() {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(retry, 15000);
+      }
+      watchdog();
+      ws.onclose = ws.onerror = () => { if (!signal.aborted) retry(); };
+      ws.onmessage = ({ data: raw }) => {
+        if (signal.aborted || !data) return;
+        try {
+          const event = JSON.parse(raw);
+          if (event.matchId !== "demo") return retry();
+          const old = data.match;
+          if (event.type === "match_state" && event.event === "ready") {
+            if (event.lastSeq !== old.lastSeq) return retry();
+            failures = 0;
+            status("Live");
+            watchdog();
+            return;
+          }
+          if (event.type !== "ball") return;
+          const { match, seq, type, matchId, ...ball } = event;
+          if (!Number.isInteger(seq)) return retry();
+          if (seq <= old.lastSeq) return;
+          if (seq !== old.lastSeq + 1 || match?.lastSeq !== seq || match.id !== "demo" ||
+              match.cycle !== ball.cycle || !Number.isFinite(match.runRate)) return retry();
+          match.previousResult = old.cycle === match.cycle ? old.previousResult : old.result;
+          const recent = old.cycle === match.cycle ? data.balls : [];
+          data = { match, balls: [...recent, { ...ball, seq }].slice(-30) };
+          update(data);
+          watchdog();
+        } catch { retry(); }
+      };
+    } catch { if (!signal.aborted) retry(); }
+  }
+  window.addEventListener("online", connect);
+  window.addEventListener("offline", retry);
+  void connect();
+  return () => {
+    cancel();
+    window.removeEventListener("online", connect);
+    window.removeEventListener("offline", retry);
+  };
+}

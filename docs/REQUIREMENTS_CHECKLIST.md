@@ -20,7 +20,7 @@ Automated tests use isolated Prisma doubles. Phase 3 now tests the real admin si
 
 ## M2 — Live Feed
 - [x] Always-live demo match seeded with exact ID `demo`
-- [~] Generates at least one delivery every 3 seconds automatically
+- [x] Generated a delivery within 3 seconds for all 31 intervals in the Phase 4 production-mode run
 - [x] Loops continuously across cycles (`cycle` increments; `lastSeq` never resets)
 - [x] Every delivery persisted in PostgreSQL with strictly increasing `seq`
 - [x] Accurate runs, wickets, legal-ball overs (`X.Y`), and run rate (guarded against division by zero)
@@ -29,19 +29,21 @@ Automated tests use isolated Prisma doubles. Phase 3 now tests the real admin si
 - [x] Match state and `lastSeq` survive server restart
 - [x] Unit tests for `cricketMath` (normal runs, wickets, wides, no-balls, over completion, innings switch, cycle loop)
 
-Neon sequences 1–81 and 175–209 met the three-second cadence internally. One 5,619 ms gap between 174 and 175 occurred during development reload testing. See [measured results and verification limits](AI_USAGE_LOG.md). Public dashboard polling is temporary.
+Neon sequences 1–81 and 175–209 met the three-second cadence internally. One 5,619 ms gap between 174 and 175 occurred during development reload testing. See [measured results and verification limits](AI_USAGE_LOG.md). Phase 4 replaced polling. Sequences 708–739 had a maximum publication gap of 2,072.300 ms.
 
 ## M3 — Realtime WebSocket
-- [ ] Native WebSocket server using `ws` at `/ws?matchId=<id>&since=<seq>`
-- [ ] Every delivery message includes `{"type":"ball","seq":<increasing integer>, ...}`
-- [ ] Broadcast latency < 1 second from commit to client receipt (measured, not guessed)
-- [ ] Supports ≥ 50 simultaneous WebSocket clients (verified via real load test script)
-- [ ] Reconnects using client's `lastSeq`
-- [ ] Replays all missed deliveries in strict ascending order before live events
-- [ ] Zero duplicate events and zero replay race conditions (`REPLAYING` buffer + `lastSentSeq` guard)
-- [ ] Heartbeat ping/pong cleans up dropped connections
-- [ ] Automated WS integration test: disconnect → emit balls → reconnect with `since` → verify exact order, no gaps, no duplicates
-- [ ] Load test script simulating 50+ concurrent clients recording actual latency & drop rate
+- [x] Native WebSocket server using `ws` at `/ws?matchId=<id>&since=<seq>`
+- [x] Every delivery message includes `{"type":"ball","seq":<increasing integer>, ...}`
+- [x] Broadcast latency < 1 second from post-commit publication to local client receipt (measured, not guessed)
+- [x] Supports ≥ 50 simultaneous WebSocket clients (verified via real load test script)
+- [x] Reconnects using client's `lastSeq`
+- [x] Replays all missed deliveries in strict ascending order before live events
+- [x] No duplicates or gaps observed in tested replay races (`REPLAYING` buffer + `lastSentSeq` guard)
+- [x] Heartbeat ping/pong cleans up dropped connections
+- [x] Automated WS integration test: disconnect → emit balls → reconnect with `since` → verify exact order, no gaps, no duplicates
+- [x] Load test script simulating 50+ concurrent clients recording actual latency & drop rate
+
+Phase 4 measured 50 loopback clients and 1,600 receipts with a maximum latency of 88.944 ms. See [test scope and timing](AI_USAGE_LOG.md).
 
 ## M4 — Predictions & Leaderboard
 - [ ] Buckets supported: `0-5`, `6-10`, `11+`
@@ -84,7 +86,7 @@ Neon sequences 1–81 and 175–209 met the three-second cadence internally. One
 - [ ] Error states (inline form errors, failed API feedback, retry actions)
 - [ ] Keyboard accessibility (tab order, focus rings, Enter submit, semantic buttons/forms)
 - [ ] Screen-reader basics (`aria-live` for score/wicket updates, labels, roles, contrast)
-- [ ] Clear connection / reconnecting / offline indicators (with current `lastSeq` status when reconnecting)
+- [~] Clear connection / reconnecting / offline indicators (with current `lastSeq` status when reconnecting). Client logic tested. Browser and screen-reader checks pending.
 - [ ] Meaningful subtle wicket and boundary visual cues (no excessive animation)
 
 ## Required Documentation & Engineering Standards

@@ -1,61 +1,11 @@
 import { useEffect, useState } from "react";
 import { base, type Session } from "./auth";
-import { chase, describe, label, type Ball, type Match } from "./cricket";
+import { chase, describe, label, type Ball } from "./cricket";
+import { followDemo, type Snapshot, type Status } from "./stream";
 import "./match.css";
 
 const endpoint = base + "/api/matches";
 const initials = (team: string) => team.split(/\s+/).map(word => word[0]).join("").toUpperCase();
-
-async function read(path: string, signal: AbortSignal) {
-  const response = await fetch(endpoint + path, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]), cache: "no-store",
-  });
-  if (!response.ok) throw new Error();
-  return response.json();
-}
-
-// Temporary Phase 3 polling. Phase 4 will stream events from the same cursor.
-function useDemo() {
-  const [data, setData] = useState<{ match: Match; balls: Ball[] }>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: number;
-    let cursor = 0;
-    let recent: Ball[] = [];
-
-    async function poll() {
-      const { signal } = controller;
-      try {
-        const { matches }: { matches: Match[] } = await read("", signal);
-        const match = matches.find(m => m.id === "demo");
-        if (!match) {
-          setError("No demo match available. Checking again…");
-          return;
-        }
-        if (match.lastSeq > cursor) {
-          const since = Math.max(cursor, match.lastSeq - 30);
-          const { balls }: { balls: Ball[] } = await read("/demo/balls?since=" + since, signal);
-          // A delivery can commit between these requests. Defer it to the next snapshot.
-          recent = recent.concat(balls.filter(b => b.seq <= match.lastSeq)).slice(-30);
-          if (recent.at(-1)?.seq !== match.lastSeq) throw new Error();
-          cursor = match.lastSeq;
-        }
-        if (signal.aborted) return;
-
-        setData({ match, balls: recent.filter(b => b.cycle === match.cycle) });
-        setError("");
-      } catch {
-        if (!signal.aborted) setError("Score unavailable. Retrying…");
-      } finally {
-        if (!signal.aborted) timer = window.setTimeout(poll, 1000);
-      }
-    }
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, []);
-  return { data, error };
-}
 
 function Controls({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
@@ -90,15 +40,19 @@ function Indicator({ ball }: { ball: Ball }) {
 }
 
 export default function MatchCentre({ session }: { session: Session | null }) {
-  const { data, error } = useDemo();
-  if (!data) return <div className="centre" role="status">{error || "Loading match centre…"}</div>;
+  const [data, setData] = useState<Snapshot>();
+  const [status, setStatus] = useState<Status>("Connecting");
+  useEffect(() => followDemo(setData, setStatus), []);
+  if (!data) return <div className="centre" role="status">{status} · {status === "Connecting" ? "Loading match centre…" : "Score unavailable"}</div>;
   const { match: m, balls } = data;
   const pursuit = chase(m);
   const recent = balls.filter(b => b.innings === m.currentInnings).slice(-6);
   return <div className="centre">
     <div className="mast">
       <h1>{m.title}</h1>
-      <span role="status">{error || (m.result ? "Full time" : "● Live")}</span>
+      <span role="status" aria-atomic="true" data-status={status}>
+        <span aria-hidden="true">● </span>{status}{status !== "Live" && " · #" + m.lastSeq}
+      </span>
     </div>
     <div className="scoreboard">
       <div className="score-top">Demo {m.cycle}　/　Innings {m.currentInnings}　/　{m.maxOversPerInnings} overs</div>

@@ -1,0 +1,108 @@
+import type { Server } from "node:http";
+import WebSocket, { WebSocketServer } from "ws";
+import { prisma } from "../db/prisma.js";
+import { onDelivery, replay, type DeliveryEvent } from "../modules/matches/service.js";
+
+function subscription(url: string) {
+  const query = new URLSearchParams(url.slice(url.indexOf("?") + 1));
+  const id = query.get("matchId") ?? "";
+  const since = query.get("since") ?? "0";
+  if (!/^[\w-]{1,128}$/.test(id) || !/^\d+$/.test(since) || Number(since) > 2147483647 ||
+      query.size !== (query.has("since") ? 2 : 1)) return null;
+  return { id, since: Number(since) };
+}
+
+const frames = new WeakMap<DeliveryEvent, string>();
+function frame(event: DeliveryEvent) {
+  const cached = frames.get(event);
+  if (cached) return cached;
+  const { ball, match, matchId, type } = event;
+  const { currentInnings, currentOver, targetRuns, nextOpenOver } = match;
+  const data = JSON.stringify({ type, matchId, ...ball, currentInnings, currentOver, targetRuns, nextOpenOver, match });
+  frames.set(event, data);
+  return data;
+}
+
+export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 1024 * 1024) {
+  const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 1024 });
+  const waiting = new WeakSet<WebSocket>();
+  const heartbeat = setInterval(() => {
+    for (const socket of wss.clients) {
+      if (waiting.has(socket)) socket.terminate();
+      else if (socket.readyState === WebSocket.OPEN) {
+        waiting.add(socket);
+        socket.ping();
+      }
+    }
+  }, heartbeatMs);
+
+  wss.on("connection", (socket, request) => {
+    socket.on("error", () => socket.terminate());
+    socket.on("pong", () => waiting.delete(socket));
+    socket.on("message", () => socket.close(1008, "Read only"));
+    const params = subscription(request.url ?? "");
+    if (!params) return socket.close(4400, "Invalid subscription");
+    const { id, since } = params;
+    let cursor = since;
+    let replaying = true;
+    const pending = new Map<number, DeliveryEvent>();
+    const open = () => socket.readyState === WebSocket.OPEN;
+    function send(event: DeliveryEvent) {
+      if (event.seq !== cursor + 1) throw new Error("Sequence gap");
+      const data = frame(event);
+      if (socket.bufferedAmount + Buffer.byteLength(data) > maxBytes) {
+        socket.close(1013, "Reconnect from last received sequence");
+        return;
+      }
+      socket.send(data);
+      cursor = event.seq;
+    }
+
+    // Register before the first await, including the match lookup.
+    const unsubscribe = onDelivery(event => {
+      if (!open() || event.matchId !== id || event.seq <= cursor) return;
+      if (!replaying && event.seq === cursor + 1) return send(event);
+      pending.set(event.seq, event);
+      if (pending.size > 512) return socket.close(1013, "Replay overflow");
+      // Concurrent transaction callbacks can arrive in reverse commit order.
+      if (!replaying) void catchUp();
+    });
+    socket.once("close", unsubscribe);
+
+    async function catchUp() {
+      replaying = true;
+      try {
+        const match = await prisma.match.findUnique({ where: { id } });
+        if (!open()) return;
+        if (!match) return socket.close(4404, "Match not found");
+        if (cursor > match.lastSeq) return socket.close(4400, "Future sequence");
+        for await (const event of replay(match, cursor)) {
+          if (!open()) return;
+          send(event);
+          if (!open()) return;
+        }
+        if (!open()) return;
+        // No await between draining the sorted buffer and switching to live.
+        for (const seq of [...pending.keys()].sort((a, b) => a - b)) {
+          if (seq > cursor) send(pending.get(seq)!);
+          if (!open()) return;
+        }
+        pending.clear();
+        replaying = false;
+        socket.send(JSON.stringify({ type: "match_state", event: "ready", matchId: id, lastSeq: cursor }));
+      } catch {
+        socket.close(1011, "Replay unavailable");
+      }
+    }
+    void catchUp();
+  });
+
+  return () => new Promise<void>(resolve => {
+    clearInterval(heartbeat);
+    const deadline = setTimeout(() => {
+      for (const socket of wss.clients) socket.terminate();
+    }, 1500);
+    wss.close(() => { clearTimeout(deadline); resolve(); });
+    for (const socket of wss.clients) socket.close(1001, "Server stopping");
+  });
+}

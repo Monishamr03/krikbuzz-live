@@ -31,7 +31,7 @@ function matchView(m: Match, history: Awaited<ReturnType<typeof innings>>) {
   };
 }
 
-// Polling can skip the short COMPLETED state. Recover the preceding result
+// A reload can skip the short COMPLETED state. Recover the preceding result
 // from the final snapshot of each innings, including after a browser reload.
 async function previousResult(tx: Prisma.TransactionClient, m: Match) {
   if (m.cycle <= 1) return null;
@@ -68,6 +68,44 @@ export type DeliveryEvent = {
   type: "ball"; matchId: string; seq: number;
   ball: ReturnType<typeof ballView>; match: ReturnType<typeof matchView>;
 };
+
+// Start at the first ball of the affected cycle to recover strike and target.
+// Read only up to a fixed high-water mark. New commits are buffered by the socket.
+export async function* replay(match: Match, since: number) {
+  if (since >= match.lastSeq) return;
+  const first = await prisma.ball.findUniqueOrThrow({
+    where: { matchId_seq: { matchId: match.id, seq: since + 1 } },
+    select: { cycle: true },
+  });
+  let state: Match = { ...match, status: "COMPLETED", cycle: first.cycle - 1 };
+  let history: Ball[] = [];
+  let cursor = 0;
+  while (cursor < match.lastSeq) {
+    const rows = await prisma.ball.findMany({
+      where: { matchId: match.id, cycle: { gte: first.cycle }, seq: { gt: cursor, lte: match.lastSeq } },
+      orderBy: { seq: "asc" }, take: 128,
+    });
+    if (!rows.length) throw new Error("Incomplete replay");
+    for (const row of rows) {
+      if (!cursor) state.lastSeq = row.seq - 1;
+      if (row.seq !== state.lastSeq + 1) throw new Error("Missing delivery");
+      if (row.extraType !== "NONE" && row.extraType !== "WIDE" && row.extraType !== "NO_BALL")
+        throw new Error("Unsupported historical extra");
+      state = score(state, history, {
+        batterRuns: row.batterRuns, extraType: row.extraType, isWicket: row.isWicket,
+        additionalRuns: Math.max(0, row.extraRuns - 1),
+      }).match;
+      state.updatedAt = row.createdAt;
+      cursor = row.seq;
+      if (state.currentInnings !== row.innings || state.status === "COMPLETED") history = [];
+      else history.push(row);
+      if (cursor > since) yield {
+        type: "ball" as const, matchId: match.id, seq: cursor,
+        ball: ballView(row), match: matchView(state, history),
+      };
+    }
+  }
+}
 const subscribers = new Set<(event: DeliveryEvent) => void>();
 export function onDelivery(listener: (event: DeliveryEvent) => void) {
   subscribers.add(listener);

@@ -54,3 +54,4 @@ header nav { margin-left: auto; display:flex; gap: 1rem; font: 600 .9rem "Segoe 
   .recent .marker:last-child:is([data-value="4"],[data-value="6"],[data-value="W"]) { animation: impact .4s ease-out; }
   @keyframes impact { 40% { transform:scale(1.18); } }
 }
+.mast [data-status]:not([data-status="Live"]), .mast [data-status]:not([data-status="Live"]) span { color: #ffd487; }

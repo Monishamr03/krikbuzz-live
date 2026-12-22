@@ -3,8 +3,10 @@ import { createApp } from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./db/prisma.js";
 import { startSimulator } from "./modules/matches/simulator.js";
+import { attachStream } from "./realtime/stream.js";
 
 const server = createServer(createApp());
+const closeStream = attachStream(server);
 let stop: (() => Promise<void>) | undefined;
 
 server.listen(env.PORT, () => {
@@ -16,7 +18,10 @@ let closing = false;
 async function shutdown() {
   if (closing) return;
   closing = true;
-  await Promise.all([stop?.(), new Promise<void>(resolve => server.close(() => resolve()))]);
+  const stopped = new Promise<void>(resolve => server.close(() => resolve()));
+  await stop?.();
+  await closeStream();
+  await stopped;
   await prisma.$disconnect();
 }
 

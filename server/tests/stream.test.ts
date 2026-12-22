@@ -1,0 +1,124 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import WebSocket from "ws";
+import { attachStream } from "../src/realtime/stream.js";
+import type { DeliveryEvent } from "../src/modules/matches/service.js";
+
+const db = vi.hoisted(() => ({
+  findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(),
+  listeners: new Set<(event: DeliveryEvent) => void>(),
+}));
+vi.mock("../src/db/prisma.js", () => ({prisma: {match:db, ball:db}}));
+vi.mock("../src/modules/matches/service.js", async original => ({
+  ...await original<typeof import("../src/modules/matches/service.js")>(),
+  onDelivery(listener: (event: DeliveryEvent) => void) {
+    db.listeners.add(listener);
+    return () => db.listeners.delete(listener);
+  },
+}));
+
+const match = {id:"demo", teamA:"A", teamB:"B", maxOversPerInnings:4, lastSeq:0};
+function row(seq:number) {
+  return {seq,cycle:1,innings:1,batterRuns:1,extraType:"NONE",extraRuns:0,isWicket:false,
+    totalRuns:1,inningsRuns:seq,isLegal:true,legalBallsBowled:seq,over:1,legalBallInOver:seq,
+    commentarySource:"PENDING"};
+}
+function publish(seq:number, matchId="demo") {
+  for (const listener of db.listeners) listener({type:"ball",matchId,seq,ball:row(seq),
+    match:{...match,lastSeq:seq}} as DeliveryEvent);
+}
+let server: ReturnType<typeof createServer>;
+let shutdown: (() => Promise<void>) | undefined;
+let url: string;
+beforeEach(async () => {
+  server = createServer();
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error();
+  url = "ws://127.0.0.1:" + address.port;
+  db.findUnique.mockResolvedValue(match);
+  db.findUniqueOrThrow.mockResolvedValue({cycle:1});
+  db.findMany.mockResolvedValue([]);
+});
+afterEach(async () => {
+  await shutdown?.();
+  shutdown = undefined;
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  expect(db.listeners.size).toBe(0);
+});
+function client(query="matchId=demo&since=0",autoPong=true) {
+  shutdown ??= attachStream(server);
+  const ws = new WebSocket(url+"/ws?"+query,{autoPong});
+  const messages: {seq?:number,type:string,event?:string}[] = [];
+  ws.on("message",raw => messages.push(JSON.parse(raw.toString())));
+  const balls = () => messages.filter(m => m.type==="ball").map(m => m.seq);
+  const ready = () => vi.waitFor(() => expect(messages.at(-1)?.event).toBe("ready"));
+  return {ws,balls,ready};
+}
+it("broadcasts once to each subscriber and isolates matches",async () => {
+  const a = client(), b = client();
+  await Promise.all([a.ready(),b.ready()]);
+  publish(1,"other"); publish(1); publish(1); publish(2);
+  await vi.waitFor(() => {
+    expect(a.balls()).toEqual([1,2]);
+    expect(b.balls()).toEqual([1,2]);
+  });
+});
+it("reconnects with since, drains reversed and overlapping commits during replay, then goes live",async () => {
+  const a = client();
+  await a.ready();
+  publish(1);
+  await vi.waitFor(() => expect(a.balls()).toEqual([1]));
+  a.ws.close();
+  await once(a.ws,"close");
+  publish(2);
+  db.findUnique.mockResolvedValue({...match,lastSeq:3});
+  db.findMany.mockImplementationOnce(async () => {
+    publish(5); publish(3); publish(4);
+    return [row(1),row(2),row(3)];
+  });
+  const b = client("matchId=demo&since=1");
+  await b.ready();
+  publish(6);
+  await vi.waitFor(() => expect(b.balls()).toEqual([2,3,4,5,6]));
+});
+it("repairs a live callback gap from persistence before accepting later deliveries",async () => {
+  const a = client("matchId=demo");
+  await a.ready();
+  db.findUnique.mockResolvedValue({...match,lastSeq:2});
+  db.findMany.mockResolvedValue([row(1),row(2)]);
+  publish(2); publish(1);
+  await vi.waitFor(() => expect(a.balls()).toEqual([1,2]));
+});
+it.each(["since=1","matchId=a/b","matchId=demo&since=-1","matchId=demo&since=1.5",
+  "matchId=demo&since=2147483648","matchId=demo&since=0&since=0","matchId=demo&extra=x",
+  "matchId=demo&since=9"])("rejects %s",async q => {
+  expect((await once(client(q).ws,"close"))[0]).toBe(4400);
+});
+it("rejects an unknown match",async () => {
+  db.findUnique.mockResolvedValue(null);
+  expect((await once(client().ws,"close"))[0]).toBe(4404);
+});
+it("closes on incomplete history instead of skipping a sequence",async () => {
+  db.findUnique.mockResolvedValue({...match,lastSeq:2});
+  db.findMany.mockResolvedValueOnce([row(2)]);
+  expect((await once(client().ws,"close"))[0]).toBe(1011);
+});
+it("disconnects a socket exceeding the byte budget",async () => {
+  shutdown = attachStream(server,30000,1);
+  const a = client();
+  await a.ready();
+  publish(1);
+  expect((await once(a.ws,"close"))[0]).toBe(1013);
+});
+it("terminates silent peers and closes healthy peers gracefully",async () => {
+  shutdown = attachStream(server,100);
+  const a = client(), b = client("matchId=demo",false);
+  expect((await once(b.ws,"close"))[0]).toBe(1006);
+  const closed = once(a.ws,"close");
+  await shutdown();
+  shutdown = undefined;
+  expect((await closed)[0]).toBe(1001);
+});
