@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Environment variables & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+secrets/
+
+# Build & generated outputs
+dist/
+build/
+out/
+.vite/
+.vercel/
+*.tsbuildinfo
+
+# Prisma generated client (if output outside node_modules)
+server/src/generated/
+prisma/generated/
+
+# Logs & runtime artifacts
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Test coverage & temporary outputs
+coverage/
+.vitest/
+test-results/
+tmp/
+*.tmp
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local database files (if any accidental sqlite/dumps)
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.bak

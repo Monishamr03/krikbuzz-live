@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/* Editorial stadium palette tokens — expanded in Phase 7 */
+@theme {
+  --color-pitch-bg: #0e1512;
+  --color-pitch-surface: #16211c;
+  --color-pitch-border: #26362e;
+  --color-chalk: #f4f1ea;
+  --color-chalk-muted: #a6b0aa;
+  --color-turf-accent: #2f9e66;
+  --color-signal-boundary: #e5a93c;
+  --color-signal-wicket: #d94c4c;
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background-color: var(--color-pitch-bg);
+    color: var(--color-chalk);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+}
