@@ -60,14 +60,16 @@ Phase 4 measured 50 loopback clients and 1,600 receipts with a maximum latency o
 Phase 5 evidence is in [AI_USAGE_LOG.md](AI_USAGE_LOG.md). The controlled Neon check used temporary fixtures, two cycles and 50 local WebSocket clients. Incomplete overs are excluded from scores. Manual browser verification remains pending.
 
 ## M5 — Fan Chat
-- [ ] `POST /api/matches/:id/chat` accepts `{text}`
-- [ ] Realtime match-specific broadcast via WebSocket
-- [ ] Approved messages persisted in PostgreSQL (`GET /api/matches/:id/chat` for history)
-- [ ] Rate limit of **5 messages per 10 seconds** (`429` + `Retry-After`)
-- [ ] Fast local filter + AI moderation via `AiProvider`
-- [ ] Abusive messages return HTTP **`422`**
-- [ ] Blocked messages are **never** broadcast over WebSocket
-- [ ] Automated tests for normal chat, rate limit trigger on 6th message in 10s, abusive message returning `422` and zero WS broadcast
+
+Phase 6 verified with real Neon and native sockets using mocked AI decisions. Live model quality, account quota and manual browser checks remain unverified. See [verification notes](AI_USAGE_LOG.md).
+- [x] `POST /api/matches/:id/chat` accepts `{text}`
+- [x] Realtime match-specific broadcast via WebSocket
+- [x] Approved messages persisted in PostgreSQL (`GET /api/matches/:id/chat` for history)
+- [x] Rate limit of **5 messages per 10 seconds** (`429` + `Retry-After`)
+- [x] Fast local filter + AI moderation via `AiProvider`
+- [x] Abusive messages return HTTP **`422`**
+- [x] Blocked messages are **never** broadcast over WebSocket
+- [x] Automated tests for normal chat, rate limit trigger on 6th message in 10s, abusive message returning `422` and zero WS broadcast
 
 ## M6 — Artificial Intelligence
 - [ ] Provider-independent `AiProvider` interface (`gemini` / `groq` / `disabled`)

@@ -38,10 +38,22 @@ async function start() {
   vi.stubGlobal("fetch",fetch);
   const update = vi.fn(), status = vi.fn();
   const refresh = vi.fn();
-  stop = followDemo(update,status,refresh);
+  const chat = vi.fn();
+  stop = followDemo(update,status,refresh,chat);
   await vi.advanceTimersByTimeAsync(0);
-  return {update,status,refresh,fetch,network,browser,ws:Socket.all[0]!};
+  return {chat,update,status,refresh,fetch,network,browser,ws:Socket.all[0]!};
 }
+
+it("routes chat without advancing the ball cursor on reconnect",async()=>{
+  const {ws,chat,update} = await start();
+  const message = {matchId:"demo",id:"one"};
+  ws.onmessage?.({data:JSON.stringify({type:"chat",matchId:"demo",message})});
+  expect(chat).toHaveBeenCalledWith(message);
+  expect(update).toHaveBeenCalledTimes(1);
+  ws.onclose?.();
+  await vi.advanceTimersByTimeAsync(501);
+  expect(Socket.all[1]!.url.searchParams.get("since")).toBe("1");
+});
 
 it("uses snapshot cursor, ignores overlap and stale sockets, retries a gap without polling",async () => {
   const {ws,update,fetch,status} = await start();

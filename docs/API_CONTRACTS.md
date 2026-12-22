@@ -245,7 +245,7 @@ All required endpoints and message formats below are **locked** to match competi
 ### 1.8 Fan Chat
 `POST /api/matches/:id/chat`  
 - **Auth:** Required (`Authorization: Bearer <token>`).
-- **Rate limit:** **5 messages per 10 seconds** per `(userId, matchId)`. Exceeding returns `429 Too Many Requests` with `Retry-After` header.
+- **Rate limit:** **5 messages per 10 seconds** per authenticated user across all matches (including when switching matches). Exceeding returns `429 Too Many Requests` with `Retry-After` header.
 - **Request Body:**
   ```json
   {
@@ -278,8 +278,13 @@ All required endpoints and message formats below are **locked** to match competi
   ```
 - **Error Statuses:** `400` validation error, `401` unauthorized, `404` match not found, **`422` abusive message blocked**, `429` rate limit exceeded, `503` moderation service temporarily unavailable.
 
-> **Helper read endpoint (non-conflicting addition for UI reload):**  
-> `GET /api/matches/:id/chat?limit=50` — returns recent persisted approved chat messages (`{ "messages": [...] }`).
+Both FAN and ADMIN can post. Send only text, on one line, measured in UTF-16 units after trimming. Control characters and invisible-only input fail validation. Treat names and messages as plain text in every client.
+
+A valid authenticated submission consumes one of five slots even if the match lookup, moderation or storage subsequently fails. Invalid input, authentication failures and 429 responses consume no slots. Retry-After is the rounded-up number of seconds until the oldest slot expires. Provider rate limits return 503.
+
+**Public history** — GET /api/matches/:id/chat?limit=50 returns {"messages":[...]} in ascending creation time and ID order. The default and maximum page size is 50, minimum 1. Pass the oldest returned message ID as before to fetch the preceding page, excluding that ID. For example, GET /api/matches/demo/chat?limit=10&before=clx123. History spans demo cycles.
+
+After every WebSocket ready, the dashboard reloads the newest 50. Messages during replay are recovered through this read. The browser merges history, live frames and POST confirmations by ID, retaining the latest 50. Older gaps require paging. Chat has no ball sequence and never advances the replay cursor.
 
 ---
 
@@ -407,6 +412,7 @@ Every delivery **must** include `"type": "ball"` and `"seq": <increasing integer
   "type": "chat",
   "matchId": "demo",
   "message": {
+    "matchId": "demo",
     "id": "clx...",
     "userId": "clx...",
     "userName": "Aarav",
@@ -478,7 +484,7 @@ Every delivery **must** include `"type": "ball"` and `"seq": <increasing integer
 
 ## Phase 4 implementation notes
 
-The public read-only stream implements A and a ready message under E. Phase 5 adds D. B and C remain future work. Browser clients use the API origin or the Vite proxy, with wss on HTTPS.
+The public read-only stream implements A and a ready message under E. Phase 5 adds D and Phase 6 adds C. B remains future work. Browser clients use the API origin or the Vite proxy, with wss on HTTPS.
 
 - Use one matchId (1–128 ASCII letters, digits, underscores or hyphens) and at most one since (decimal 0–2147483647, default 0). Extra parameters, invalid values and future cursors close with 4400. Unknown matches close with 4404. The path must be /ws.
 - Each flat ball message above also includes a match object with the post-delivery scoreboard, players and result. The client carries previousResult forward from HTTP or the preceding full-time frame. A final first-innings ball and its chase scoreboard can have different innings numbers.

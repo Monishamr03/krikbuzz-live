@@ -58,6 +58,20 @@ header nav { margin-left: auto; display:flex; gap: 1rem; font: 600 .9rem "Segoe 
 
 .lineup { min-width:0; }
 .fan-play { font-size:.9rem; }
+.fan-chat { width:100%; margin:1.7rem 0; border-top:2px solid #325046; padding-top:1rem; }
+.fan-chat h2, .fan-chat label { display:flex; justify-content:space-between; gap:.5rem; flex-wrap:wrap; }
+.fan-chat span, .fan-chat time { font: .78rem monospace; color:var(--muted); }
+.fan-chat [role=log] { height:clamp(10rem,32vh,18rem); overflow:auto; overscroll-behavior:contain;
+  background:#101819; padding:0 .8rem; margin-bottom:.8rem; overflow-wrap:anywhere; }
+.fan-chat article, .fan-chat [role=log]>p { padding:.65rem 0; }
+.fan-chat article+article { border-top:1px solid #293536; }
+.fan-chat bdi { color:var(--mint); font-size:.88rem; font-weight:700; margin-right:.7rem; }
+.fan-chat article p { color:#eef6f3; margin-top:.15rem; }
+.fan-chat form div { display:flex; gap:.5rem; margin:.4rem 0; }
+.fan-chat input { min-width:0; margin:0; height:2.9rem; padding:0 .65rem; }
+.fan-chat form button { background:var(--mint); color:#072419; padding:0 1rem; }
+.fan-chat form button:disabled { background:#253b35; color:#cee4dd; cursor:default; }
+.fan-chat form p { font-size:.86rem; color:#ffd487; }
 .fan-play h2 { margin:1.7rem 0 .8rem; padding-top:1rem; border-top:2px solid #325046; }
 .run-picks { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin:.7rem 0; }
 .run-picks label { margin:0; position:relative; }

@@ -5,13 +5,17 @@ import { env } from "./config/env.js";
 import { authRouter } from "./modules/auth/router.js";
 import { matches } from "./modules/matches/router.js";
 
-export function createApp() {
+import { createProvider } from "./ai/provider.js";
+import { chatRouter } from "./modules/chat/router.js";
+
+export function createApp(provider = createProvider()) {
   const app = express();
 
   app.use(
     cors({
       origin: env.CORS_ORIGIN.split(",").map((origin) => origin.trim()),
       credentials: true,
+      exposedHeaders: ["Retry-After"],
     })
   );
   app.use(express.json({ limit: "64kb" }));
@@ -23,6 +27,7 @@ export function createApp() {
 
   app.use("/api/auth", authRouter());
   app.use("/api/matches", matches);
+  app.use("/api/matches", chatRouter(provider));
 
   // Consistent 404 handler for unknown routes
   app.use((_req: Request, res: Response) => {

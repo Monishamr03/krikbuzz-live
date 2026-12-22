@@ -9,11 +9,11 @@ const envSchema = z.object({
   DIRECT_URL: z.string().optional(),
   JWT_SECRET: z.string().trim().min(32).refine(key => !/^(replace|change|your)/i.test(key)),
   JWT_EXPIRES_IN: z.string().regex(/^[1-9]\d{0,5}[smhd]$/).default("7d"),
-  AI_PROVIDER: z.enum(["gemini", "groq", "none"]).default("gemini"),
+  AI_PROVIDER: z.enum(["gemini", "groq", "none", "disabled"]).default("none"),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-2.0-flash"),
+  GEMINI_MODEL: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
-  GROQ_MODEL: z.string().default("llama-3.1-8b-instant"),
+  GROQ_MODEL: z.string().optional(),
   DEMO_TICK_MS: z.coerce.number().int().min(1000).max(10000).default(3000),
 });
 

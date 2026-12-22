@@ -1,6 +1,9 @@
 import { base } from "./auth";
 import type { Match, Ball } from "./cricket";
 
+export type Message = {
+  id: string; matchId: string; userId: string; userName: string; text: string; createdAt: string;
+};
 export type Snapshot = { match: Match; balls: Ball[] };
 export type Status = "Connecting" | "Live" | "Reconnecting" | "Offline";
 
@@ -28,7 +31,7 @@ export type Standing = {
   exactHits: number; accuracy: number;
 };
 export function followDemo(update: (data: Snapshot) => void, status: (value: Status) => void,
-  refresh?: (rows?: Standing[]) => void) {
+  refresh?: (rows?: Standing[]) => void, chat?: (message: Message) => void) {
   let data: Snapshot | undefined;
   let failures = 0;
   let timer: number | undefined;
@@ -84,6 +87,10 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
             status("Live");
             refresh?.();
             watchdog();
+            return;
+          }
+          if (event.type === "chat") {
+            if (event.message?.matchId === "demo") chat?.(event.message);
             return;
           }
           if (event.type === "leaderboard") {

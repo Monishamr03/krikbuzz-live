@@ -1,3 +1,4 @@
+import { onChat } from "../modules/chat/router.js";
 import type { Server } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 import { prisma } from "../db/prisma.js";
@@ -70,6 +71,15 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       if (!replaying) void catchUp();
     });
     socket.once("close", unsubscribe);
+    // The browser reloads the latest chat window on ready, covering replay.
+    socket.once("close", onChat((matchId, data) => {
+      if (matchId !== id || !open() || replaying) return;
+      if (socket.bufferedAmount + Buffer.byteLength(data) > maxBytes) {
+        socket.close(1013, "Chat backlog");
+        return;
+      }
+      socket.send(data);
+    }));
 
     async function catchUp() {
       replaying = true;

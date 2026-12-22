@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { base, type Session } from "./auth";
 import { chase, describe, label, type Ball } from "./cricket";
 import { followDemo, type Snapshot, type Status, type Standing } from "./stream";
+import Chat, { useChat } from "./Chat";
 import Predictions from "./Predictions";
 import "./match.css";
 
@@ -44,7 +45,8 @@ export default function MatchCentre({ session }: { session: Session | null }) {
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>("Connecting");
   const [sync, setSync] = useState<{ rows?: Standing[] }>({});
-  useEffect(() => followDemo(setData, setStatus, rows => setSync({ rows })), []);
+  const chat = useChat(status);
+  useEffect(() => followDemo(setData, setStatus, rows => setSync({ rows }), chat.merge), [chat.merge]);
   if (!data) return <div className="centre" role="status">{status} · {status === "Connecting" ? "Loading match centre…" : "Score unavailable"}</div>;
   const { match: m, balls } = data;
   const pursuit = chase(m);
@@ -84,6 +86,7 @@ export default function MatchCentre({ session }: { session: Session | null }) {
           <dt>Bowling</dt><dd>{m.bowler}</dd>
         </dl>}
         {session?.user.role === "ADMIN" && <Controls token={session.token}/>}
+        <Chat key={"chat-" + (session?.user.id ?? "guest")} session={session} status={status} {...chat}/>
         <Predictions key={session?.user.id ?? "guest"} match={m} session={session} sync={sync} status={status}/>
       </div>
       <div className="timeline">
