@@ -1,14 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { base, type Session } from "./auth";
-import { chase, describe, label, type Ball } from "./cricket";
+import { chase, describe, type Match } from "./cricket";
 import { followDemo, type Snapshot, type Status, type Standing } from "./stream";
 import Ask from "./Ask";
 import Chat, { useChat } from "./Chat";
 import Predictions from "./Predictions";
+import Arena, { ballTone, Indicator } from "./Arena";
+import Scorecard from "./Scorecard";
 import "./match.css";
 
 const endpoint = base + "/api/matches";
-const initials = (team: string) => team.split(/\s+/).map(word => word[0]).join("").toUpperCase();
+
+export const matchViews = [
+  { id: "match", hash: "#match", label: "Match Centre" },
+  { id: "commentary", hash: "#commentary", label: "Commentary" },
+  { id: "analytics", hash: "#analytics", label: "Analytics" },
+  { id: "ask", hash: "#ask", label: "Ask" },
+  { id: "predictions", hash: "#predictions", label: "Predictions" },
+  { id: "fan-zone", hash: "#fan-zone", label: "Fan Zone" },
+] as const;
+type View = typeof matchViews[number]["id"];
 
 function Controls({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
@@ -38,72 +49,75 @@ function Controls({ token }: { token: string }) {
   </fieldset>;
 }
 
-function Indicator({ ball }: { ball: Ball }) {
-  return <b className="marker" data-value={label(ball)}>{label(ball)}</b>;
-}
-
-export default function MatchCentre({ session }: { session: Session | null }) {
+export default function MatchCentre({ view, session, onStatus }: {
+  view: View; session: Session | null; onStatus: (value: Status) => void;
+}) {
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>("Connecting");
   const [sync, setSync] = useState<{ rows?: Standing[] }>({});
   const chat = useChat(status);
-  useEffect(() => followDemo(setData, setStatus, rows => setSync({ rows }), chat.merge), [chat.merge]);
+  const lastLiveSeq = useRef<number | undefined>(undefined);
+  const [highlightSeq, setHighlightSeq] = useState<number>();
+  const overview = view === "match";
+  const liveSeq = status === "Live" ? data?.liveSeq : undefined;
+  useLayoutEffect(() => {
+    setHighlightSeq(lastLiveSeq.current === liveSeq ? undefined : liveSeq);
+    lastLiveSeq.current = liveSeq;
+  }, [view, liveSeq]);
+  useEffect(() => followDemo(setData, value => { setStatus(value); onStatus(value); }, rows => setSync({ rows }), chat.merge), [chat.merge, onStatus]);
   if (!data) return <div className="centre" role="status">{status} · {status === "Connecting" ? "Loading match centre…" : "Score unavailable"}</div>;
   const { match: m, balls } = data;
   const pursuit = chase(m);
-  const recent = balls.filter(b => b.innings === m.currentInnings).slice(-6);
-  return <div className="centre">
-    <div className="mast">
-      <h1>{m.title}</h1>
-      <span role="status" aria-atomic="true" data-status={status}>
-        <span aria-hidden="true">● </span>{status}{status !== "Live" && " · #" + m.lastSeq}
-      </span>
+  const showChat = overview || view === "fan-zone";
+  return <div className="centre" data-view={view}>
+    {overview ? <Arena match={m} balls={balls} status={status} liveSeq={highlightSeq}/>
+      : <CompactScore match={m}/>}
+    {!overview && <h1 className="view-heading">{matchViews.find(tab => tab.id === view)?.label}</h1>}
+    <div className="view-content">
+      <div className="coverage-panel" hidden={!overview && view !== "commentary"}><Timeline balls={balls} freshSeq={highlightSeq}/></div>
+      <div className="analytics-panel" hidden={!overview && view !== "analytics"}><Scorecard balls={balls} match={m} overview={overview}/></div>
+      <div className="assistant-panel" hidden={!overview && view !== "ask"}><Ask chasing={!!pursuit}/></div>
+      {session?.user.role === "ADMIN" && <div className="admin-panel" hidden={!overview}><Controls token={session.token}/></div>}
+      <Predictions key={session?.user.id ?? "guest"} match={m} session={session} sync={sync} status={status}
+        showPicks={overview || view === "predictions"} showLeaderboard={showChat || view === "predictions"}>
+        <div className="fan-zone-chat" hidden={!showChat}><Chat session={session} status={status} {...chat}
+          visible={showChat}/></div>
+      </Predictions>
     </div>
-    <div className="scoreboard">
-      <div className="score-top">Demo {m.cycle}　/　Innings {m.currentInnings}　/　{m.maxOversPerInnings} overs</div>
-      <div className="teams">
-        <div><strong>{initials(m.battingTeam)}</strong>{m.battingTeam}</div>
-        <span>vs</span>
-        <div><strong>{initials(m.bowlingTeam)}</strong>{m.bowlingTeam}</div>
-      </div>
-      <div className="scoreline" aria-live="polite" aria-atomic="true">
-        <div className="score">{m.runs}<span>/{m.wickets}</span></div>
-        <div>Overs<b>{m.overs}</b></div>
-        <div>Run rate<b>{m.runRate.toFixed(2)}</b></div>
-        {m.targetRuns !== null && <div>Target<b>{m.targetRuns}</b></div>}
-      </div>
-      {m.result ? <p className="verdict">{m.result}</p> : pursuit ?
-        <p className="verdict">Need {pursuit.need} from {pursuit.left} balls · Required rate {pursuit.rate}</p> :
-        <p className="verdict">{m.battingTeam} batting first</p>}
-    </div>
-    {m.previousResult && !m.result && <p className="previous">Previous result · {m.previousResult}</p>}
-    <div className="columns">
-      <div className="lineup">
-        <h2>Last six deliveries</h2>
-        <div className="recent">{recent.length ? recent.map(ball => <Indicator key={ball.seq} ball={ball}/>) : "Awaiting the first delivery"}</div>
-        {!m.result && <dl>
-          <dt>On strike</dt><dd>{m.striker} *</dd>
-          <dt>Non-striker</dt><dd>{m.nonStriker}</dd>
-          <dt>Bowling</dt><dd>{m.bowler}</dd>
-        </dl>}
-        {session?.user.role === "ADMIN" && <Controls token={session.token}/>}
-        <Ask chasing={!!pursuit}/>
-        <Chat key={"chat-" + (session?.user.id ?? "guest")} session={session} status={status} {...chat}/>
-        <Predictions key={session?.user.id ?? "guest"} match={m} session={session} sync={sync} status={status}/>
-      </div>
-      <div className="timeline">
-        <h2>Ball by ball</h2>
-        {!balls.length && <p>Waiting for play to begin.</p>}
-        <ol>{balls.slice().reverse().map(b => <li key={b.seq}>
-          <span>{b.overLabel}</span><Indicator ball={b}/>
-          <div><b>{describe(b)}</b><p>{b.bowlerName} to {b.batterName} · Inn {b.innings}</p></div>
-          <strong>{b.inningsRuns}/{b.inningsWickets}</strong>
-          <div className="call" data-source={b.commentarySource}>
-            {b.commentary ? <><small>{b.commentarySource==="ai"?"AI":"Fallback"}</small>{b.commentary}</>
-              : <small>Commentary pending...</small>}
-          </div>
-        </li>)}</ol>
-      </div>
-    </div>
+    <footer className="match-footer">{m.previousResult && <span>Previous match · {m.previousResult}</span>}<span>Demo match · Cycle {m.cycle}</span></footer>
   </div>;
+}
+
+function CompactScore({ match }: { match: Match }) {
+  return <section className="compact-score" aria-label="Live scoreboard" aria-live="polite" aria-atomic="true">
+    <span className="compact-team">{match.battingTeam} <small>Batting</small></span>
+    <strong>{match.runs}<span>/{match.wickets}</span></strong>
+    <span className="compact-team">{match.bowlingTeam} <small>Bowling</small></span>
+    <p>Innings {match.currentInnings} · {match.overs} overs · RR {match.runRate.toFixed(2)}
+      {match.result ? ` · ${match.result}` : match.targetRuns !== null ? ` · Target ${match.targetRuns}` : ""}</p>
+  </section>;
+}
+
+function Timeline({ balls, freshSeq }: { balls: Snapshot["balls"]; freshSeq?: number }) {
+  const [commentary, setCommentary] = useState(true);
+  return <section className="timeline" aria-label="Match coverage">
+    <div className="panel-switch" role="group" aria-label="Coverage view">
+      <button aria-pressed={commentary} onClick={() => setCommentary(true)}>Live Commentary</button>
+      <button aria-pressed={!commentary} onClick={() => setCommentary(false)}>Over Timeline</button>
+    </div>
+    <div className="timeline-feed" tabIndex={0} aria-label="Recent deliveries">
+        {!balls.length && <p>Waiting for play to begin.</p>}
+        <ol>{balls.slice().reverse().map((b, index, reversed) => <li key={b.seq} data-tone={ballTone(b)} data-fresh={b.seq === freshSeq || undefined}>
+          {(reversed[index - 1]?.over !== b.over || reversed[index - 1]?.innings !== b.innings) &&
+            <div className="over-marker">Innings {b.innings} &middot; Over {b.over ?? Number(b.overLabel.split(".")[0]) + 1}</div>}
+          <span>{b.overLabel}</span><Indicator ball={b}/>
+          <div><b>{b.bowlerName} to {b.batterName}</b>{(!commentary || !b.commentary) && <p>{describe(b)}</p>}</div>
+          <strong>{b.inningsRuns}/{b.inningsWickets}</strong>
+          {commentary && <div className="call" data-source={b.commentarySource}>
+            {b.commentary ? <><small>{b.commentarySource==="ai"?"AI commentary":"Template fallback"}</small>{b.commentary}</>
+              : <small>Commentary pending...</small>}
+          </div>}
+        </li>)}</ol>
+    </div>
+  </section>;
 }

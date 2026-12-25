@@ -4,7 +4,7 @@ import type { Match, Ball } from "./cricket";
 export type Message = {
   id: string; matchId: string; userId: string; userName: string; text: string; createdAt: string;
 };
-export type Snapshot = { match: Match; balls: Ball[] };
+export type Snapshot = { match: Match; balls: Ball[]; liveSeq?: number };
 export type Status = "Connecting" | "Live" | "Reconnecting" | "Offline";
 
 async function initial(signal: AbortSignal): Promise<Snapshot> {
@@ -18,12 +18,21 @@ async function initial(signal: AbortSignal): Promise<Snapshot> {
   const { matches }: { matches: Match[] } = await read("");
   const match = matches.find(m => m.id === "demo");
   if (!match) throw new Error();
-  const since = Math.max(0, match.lastSeq - 30);
-  const { balls }: { balls: Ball[] } = match.lastSeq ? await read("/demo/balls?since=" + since) : { balls: [] };
-  // Anything newer belongs to the WebSocket replay, even if HTTP already saw it.
-  const recent = balls.filter(b => b.seq <= match.lastSeq);
-  if (recent.length !== match.lastSeq - since || recent.some((b,i) => b.seq !== since+i+1)) throw new Error();
-  return { match, balls: recent.filter(b => b.cycle === match.cycle) };
+  if (!match.lastSeq) return { match, balls: [] };
+  // Budget for both innings and extras. Only widen when the snapshot still
+  // starts inside the active cycle, which can happen with many extras.
+  let span = Math.max(30, (match.maxOversPerInnings || 0) * 12 + 12);
+  while (true) {
+    const since = Math.max(0, match.lastSeq - span);
+    const { balls }: { balls: Ball[] } = await read("/demo/balls?since=" + since);
+    // Anything newer belongs to the WebSocket replay, even if HTTP already saw it.
+    const recent = balls.filter(b => b.seq <= match.lastSeq);
+    if (recent.length !== match.lastSeq - since || recent.some((b,i) => b.seq !== since+i+1)) throw new Error();
+    if (since === 0 || recent[0]?.cycle !== match.cycle) {
+      return { match, balls: recent.filter(b => b.cycle === match.cycle) };
+    }
+    span *= 2;
+  }
 }
 
 export type Standing = {
@@ -74,6 +83,10 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
   }
   async function connect() {
     cancel();
+    if (data?.liveSeq !== undefined) {
+      data = { match: data.match, balls: data.balls };
+      update(data);
+    }
     if (!navigator.onLine) return status("Offline");
     status(data || failures ? "Reconnecting" : "Connecting");
     controller = new AbortController();
@@ -89,6 +102,7 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       url.search = "?matchId=demo&since=" + data.match.lastSeq;
       const ws = socket = new WebSocket(url);
+      let ready = false;
       // A broken network may leave a browser socket half-open.
       function watchdog() {
         window.clearTimeout(timer);
@@ -105,6 +119,7 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
           if (event.type === "match_state" && event.event === "ready") {
             if (event.lastSeq !== old.lastSeq) return retry();
             failures = 0;
+            ready = true;
             status("Live");
             refresh?.();
             void reconcile(signal);
@@ -131,7 +146,7 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
               match.cycle !== ball.cycle || !Number.isFinite(match.runRate)) return retry();
           match.previousResult = old.cycle === match.cycle ? old.previousResult : old.result;
           const recent = old.cycle === match.cycle ? data.balls : [];
-          data = { match, balls: [...recent, { ...ball, seq }].slice(-30) };
+          data = { match, balls: [...recent, { ...ball, seq }], ...(ready && { liveSeq: seq }) };
           update(data);
           watchdog();
         } catch { retry(); }

@@ -34,15 +34,16 @@ export default function Ask({chasing}:{chasing:boolean}) {
   }
   const suggestions = [chasing?"Runs needed to win?":"Current run rate?","Leading batter?","Recent deliveries?"];
   return <section className="ask" aria-labelledby="ask-heading">
-    <h2 id="ask-heading">Ask the Match</h2>
-    <div className="suggestions">{suggestions.map(q=>
+    <div className="command-heading"><h2 id="ask-heading"><span aria-hidden="true">✦ </span>AI Match Assistant</h2></div>
+    <p className="assistant-intro">Match assistant &middot; Answers from recorded play</p>
+    <div className="command-controls"><div className="suggestions">{suggestions.map(q=>
       <button key={q} disabled={busy} onClick={()=>void ask(q)}>{q}</button>)}</div>
     <form onSubmit={e=>{e.preventDefault();void ask(question);}}>
       <input aria-label="Question about this match" placeholder="How many sixes?" maxLength={240}
         value={question} disabled={busy} onChange={e=>setQuestion(e.target.value)}/>
       <button disabled={busy || !question.trim()}>Ask</button>
-    </form>
-    <div role="status" aria-atomic="true">
+    </form></div>
+    <div className="command-response" role="status" aria-atomic="true">
       {busy ? "Checking recorded deliveries…" : error || (reply && <>
         <p>{reply.answer}</p>
         <small>{!reply.grounded?"Unsupported question":reply.source==="ai"?"AI · verified facts":

@@ -55,16 +55,16 @@ export async function sendChat(token: string, text: string): Promise<Message> {
   throw new Error("No confirmation. Check chat before retrying.");
 }
 
-type Props = ReturnType<typeof useChat> & { session: Session | null; status: Status };
-export default function Chat({ messages, merge, history, retry, session, status }: Props) {
+type Props = ReturnType<typeof useChat> & { session: Session | null; status: Status; visible?: boolean };
+export default function Chat({ messages, merge, history, retry, session, status, visible = true }: Props) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   useLayoutEffect(() => {
-    if (pinned.current && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages]);
+    if (visible && pinned.current && log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages, visible]);
 
   const live = status === "Live";
   async function submit(event: FormEvent) {
@@ -85,6 +85,7 @@ export default function Chat({ messages, merge, history, retry, session, status 
       pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
     }}>
       {messages.map(m => <article key={m.id}>
+        <span className="avatar" aria-hidden="true">{m.userName.trim().slice(0, 1).toUpperCase()}</span>
         <bdi>{m.userName}</bdi>
         <time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time>
         <p dir="auto">{m.text}</p>

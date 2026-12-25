@@ -128,6 +128,18 @@ it("merges late commentary once without changing the score or replay cursor",asy
   expect(update).toHaveBeenCalledTimes(3);
   expect(update.mock.calls.at(-1)?.[0]).toMatchObject({match:{lastSeq:2},balls:[{seq:1,commentary:"Four runs."},{seq:2}]});
 });
+it("keeps every delivery and late commentary for the active cycle", async () => {
+  const { ws, update } = await start();
+  for (let seq = 2; seq <= 36; seq++) ws.emit(seq);
+  ws.onmessage?.({ data: JSON.stringify({
+    type: "commentary", matchId: "demo", seq: 1, source: "ai", text: "First delivery.",
+  }) });
+  const current = update.mock.calls.at(-1)?.[0];
+  expect(current.balls).toHaveLength(36);
+  expect(current.balls[0]).toMatchObject({ seq: 1, commentary: "First delivery." });
+  ws.emit(37, 2);
+  expect(update.mock.calls.at(-1)?.[0].balls).toEqual([{ seq: 37, cycle: 2 }]);
+});
 it("repairs pending history on ready and preserves updates during reconciliation",async()=>{
   const {ws,fetch,update}=await start();
   const emit=(e:object)=>ws.onmessage?.({data:JSON.stringify({matchId:"demo",...e})});

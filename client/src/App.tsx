@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { authenticate, expiresAt, storageKey, validate, type Session } from "./auth";
 
-import MatchCentre from "./MatchCentre";
+import { Brand } from "./Identity";
+import type { Status } from "./stream";
+import MatchCentre, { matchViews } from "./MatchCentre";
 
 function readToken() {
   try { return sessionStorage.getItem(storageKey); } catch { return null; }
@@ -13,11 +15,14 @@ function message(error: unknown) {
 }
 
 export default function App() {
+  const [connection, setConnection] = useState<Status>("Connecting");
   const [session, setSession] = useState<Session | null>(null);
   const [checking, setChecking] = useState(true);
   const [page, setPage] = useState(location.hash);
   const signup = page === "#signup";
   const viewing = !["#login", "#signup", "#account"].includes(page);
+  const matchView = matchViews.find(({ hash }) => hash === page)?.id
+    ?? (page === "#scorecard" ? "analytics" : page === "#command-centre" ? "ask" : "match");
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -90,14 +95,19 @@ export default function App() {
   }
 
   return <main>
-    <header><i aria-hidden="true">///</i> Krikbuzz <strong>LIVE</strong>
-      <nav>
+    <header className="site-header"><Brand/>
+      {viewing && <nav className="section-nav" aria-label="Match sections">
+        {matchViews.map(({ id, hash, label }) =>
+          <a key={id} href={hash} aria-current={id === matchView ? "page" : undefined}>{label}</a>)}
+      </nav>}
+      {viewing && <span className="connection" role="status" data-status={connection}>{connection === "Live" ? "Connected" : connection}</span>}
+      <nav className="account-nav" aria-label="Account">
         {!viewing && <a href="#match">Match centre</a>}
         {viewing && (session ? <><a href="#account">Account</a><button onClick={() => logout()}>Log out</button></>
           : !checking && <a href="#login">Log in</a>)}
       </nav>
     </header>
-    {viewing ? <MatchCentre session={session} /> : <>
+    {viewing ? <MatchCentre view={matchView} session={session} onStatus={setConnection} /> : <>
     <div className="layout">
       <aside aria-hidden="true">
         <div className="ball"><div /></div>

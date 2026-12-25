@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { base, type Session } from "./auth";
 import type { Match } from "./cricket";
 import type { Standing, Status } from "./stream";
@@ -10,7 +10,8 @@ type Pick = {
   status: "OPEN" | "SCORED"; pointsAwarded: number | null; actualRuns: number | null; unscored: boolean;
 };
 type Props = {
-  match: Match; session: Session | null; status: Status; sync: { rows?: Standing[] };
+  match: Match; session: Session | null; status: Status; sync: { rows?: Standing[] }; children?: ReactNode;
+  showPicks?: boolean; showLeaderboard?: boolean;
 };
 
 export function windowState(m: Match, picks: Pick[]) {
@@ -33,7 +34,7 @@ async function read(path: string, signal: AbortSignal, token?: string) {
   return response.json();
 }
 
-export default function Predictions({match: m, session, status, sync}: Props) {
+export default function Predictions({match: m, session, status, sync, children, showPicks = true, showLeaderboard = true}: Props) {
   const token = session?.user.role === "FAN" ? session.token : undefined;
   const [rows, setRows] = useState<Standing[]>();
   const [picks, setPicks] = useState<Pick[]>([]);
@@ -94,8 +95,10 @@ export default function Predictions({match: m, session, status, sync}: Props) {
     finally { setBusy(false); setRetry(n => n+1); }
   }
 
-  return <div className="fan-play">
-    <h2>Predict the next over</h2>
+  const rank = rows?.find(row => row.userId === session?.user.id)?.rank;
+  return <>
+    <section className="fan-play" hidden={!showPicks}>
+    <h2>Predict the Next Over</h2>
     <p>{m.nextOpenOver ? "Innings " + m.currentInnings + " · Over " + m.nextOpenOver :
       "Predictions locked · " + (m.result ? "Full time" : "Final over")}</p>
     <fieldset disabled={disabled} className="run-picks">
@@ -103,7 +106,7 @@ export default function Predictions({match: m, session, status, sync}: Props) {
       {buckets.map(bucket => <label key={bucket}>
         <input type="radio" name="runs" value={bucket} checked={selection === bucket}
           onChange={() => setChoice({key, value: bucket})}/>
-        <span>{bucket}<small>runs</small></span>
+        <span>{bucket.replace("-", "\u2013")}<small>runs</small></span>
       </label>)}
     </fieldset>
     {!session ? <a href="#login">Log in to predict →</a> : !token ? <p>Fan accounts can predict.</p> :
@@ -120,7 +123,12 @@ export default function Predictions({match: m, session, status, sync}: Props) {
       {notice && <p>{notice}</p>}
     </div>
     {pickError && <p role="alert">Couldn’t load your picks. <button onClick={() => setRetry(n=>n+1)}>Retry</button></p>}
-    <h2>Live leaderboard</h2>
+    </section>
+    <div className="fan-column" hidden={!showLeaderboard}>
+    {children}
+    <section className="leaderboard" id="leaderboard" tabIndex={0} aria-label="Live leaderboard">
+    <h2>Live Leaderboard</h2>
+    {rank !== undefined && <p className="your-rank">Your rank &middot; #{rank}</p>}
     {boardError && <p role="alert">Standings unavailable. <button onClick={() => setRetry(n=>n+1)}>Retry</button></p>}
     {!rows ? !boardError && <p role="status">{live ? "Loading standings…" : status}</p> :
       !rows.length ? <p>Standings appear after the first scored prediction.</p> :
@@ -134,5 +142,7 @@ export default function Predictions({match: m, session, status, sync}: Props) {
           </tr>;
         })}</tbody>
       </table>}
-  </div>;
+    </section>
+    </div>
+  </>;
 }
