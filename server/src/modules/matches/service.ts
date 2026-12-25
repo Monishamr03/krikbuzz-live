@@ -73,7 +73,7 @@ export type DeliveryEvent = {
 
 // Start at the first ball of the affected cycle to recover strike and target.
 // Read only up to a fixed high-water mark. New commits are buffered by the socket.
-export async function* replay(match: Match, since: number) {
+export async function* replay(match: Match, since: number, isOpen = () => true) {
   if (since >= match.lastSeq) return;
   const first = await prisma.ball.findUniqueOrThrow({
     where: { matchId_seq: { matchId: match.id, seq: since + 1 } },
@@ -82,11 +82,12 @@ export async function* replay(match: Match, since: number) {
   let state: Match = { ...match, status: "COMPLETED", cycle: first.cycle - 1 };
   let history: Ball[] = [];
   let cursor = 0;
-  while (cursor < match.lastSeq) {
+  while (isOpen() && cursor < match.lastSeq) {
     const rows = await prisma.ball.findMany({
       where: { matchId: match.id, cycle: { gte: first.cycle }, seq: { gt: cursor, lte: match.lastSeq } },
       orderBy: { seq: "asc" }, take: 128,
     });
+    if (!isOpen()) return;
     if (!rows.length) throw new Error("Incomplete replay");
     for (const row of rows) {
       if (!cursor) state.lastSeq = row.seq - 1;

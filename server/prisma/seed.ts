@@ -1,6 +1,9 @@
 import "dotenv/config";
-import bcrypt from "bcrypt";
+import { z } from "zod";
+import { hashPassword, matchesPassword, passwordSchema } from "../src/modules/auth/password.js";
 import { PrismaClient, MatchStatus, UserRole } from "@prisma/client";
+
+class SeedInputError extends Error {}
 
 const prisma = new PrismaClient();
 
@@ -15,22 +18,22 @@ const FORBIDDEN_PLACEHOLDERS = new Set([
 ]);
 
 function readSeedPassword(envKey: string, minLength: number, isProduction: boolean): string {
-  const value = process.env[envKey]?.trim();
+  const value = process.env[envKey];
   if (!value) {
-    throw new Error(
+    throw new SeedInputError(
       `Missing ${envKey} in environment. Set ${envKey} in server/.env (never hardcode passwords in seed.ts).`
     );
   }
-  if (FORBIDDEN_PLACEHOLDERS.has(value)) {
-    throw new Error(
+  if (FORBIDDEN_PLACEHOLDERS.has(value.trim()) || !value.trim()) {
+    throw new SeedInputError(
       `${envKey} is set to a weak or placeholder value. Choose a unique strong password in server/.env.`
     );
   }
   if (isProduction && value.length < minLength) {
-    throw new Error(`${envKey} must be at least ${minLength} characters in production.`);
+    throw new SeedInputError(`${envKey} must be at least ${minLength} characters in production.`);
   }
-  if (!isProduction && value.length < 8) {
-    throw new Error(`${envKey} must be at least 8 characters.`);
+  if (!passwordSchema.safeParse(value).success) {
+    throw new SeedInputError("Use a valid password between 8 and 128 characters.");
   }
   return value;
 }
@@ -58,7 +61,7 @@ async function ensureUser(params: {
     params.minProdPasswordLength,
     params.isProduction
   );
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await hashPassword(password);
 
   await prisma.user.create({
     data: {
@@ -72,7 +75,26 @@ async function ensureUser(params: {
   console.log(`Seed: created user ${params.email} (${params.role}).`);
 }
 
+async function rotateAdmin() {
+  const email = z.email().max(254).safeParse(process.env.ROTATE_ADMIN_EMAIL?.trim().toLowerCase());
+  if (!email.success) throw new SeedInputError("Set ROTATE_ADMIN_EMAIL to the existing administrator email.");
+  const password = readSeedPassword("ROTATE_ADMIN_PASSWORD", 16, true);
+  const account = await prisma.user.findUnique({
+    where: { email: email.data }, select: { id: true, role: true, passwordHash: true },
+  });
+  if (account?.role !== UserRole.ADMIN) throw new SeedInputError("No existing administrator matches that email.");
+  if (await matchesPassword(password, account.passwordHash)) throw new SeedInputError("Choose a different password.");
+  const result = await prisma.user.updateMany({
+    where: { id: account.id, role: UserRole.ADMIN, passwordHash: account.passwordHash },
+    data: { passwordHash: await hashPassword(password) },
+  });
+  if (result.count !== 1) throw new SeedInputError("Administrator changed concurrently. Recheck the account and retry.");
+  console.log("Administrator password rotated.");
+}
+
 async function main() {
+  if (process.argv[2] === "--rotate-admin" && process.argv.length === 3) return rotateAdmin();
+  if (process.argv.length !== 2) throw new SeedInputError("Unknown seed arguments.");
   const isProduction = process.env.NODE_ENV === "production";
   const adminEmail = (process.env.SEED_ADMIN_EMAIL ?? "admin@krikbuzz.demo").trim().toLowerCase();
   const fanEmail = (process.env.SEED_FAN_EMAIL ?? "fan@krikbuzz.demo").trim().toLowerCase();
@@ -126,9 +148,10 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
-    console.error("Seed failed:", err instanceof Error ? err.message : err);
-    process.exit(1);
+  .catch((error: unknown) => {
+    // Prisma errors can include connection details. Only print messages we control.
+    console.error(error instanceof SeedInputError ? error.message : "Seed or rotation failed.");
+    process.exitCode = 1;
   })
   .finally(async () => {
     await prisma.$disconnect();

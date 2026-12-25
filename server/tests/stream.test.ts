@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { env } from "../src/config/env.js";
 import { attachStream } from "../src/realtime/stream.js";
 import type { DeliveryEvent } from "../src/modules/matches/service.js";
 
@@ -114,6 +115,18 @@ it("reconnects with since, drains reversed and overlapping commits during replay
   publish(6);
   await vi.waitFor(() => expect(b.balls()).toEqual([2,3,4,5,6]));
 });
+it("fills a gap from commits that followed the initial replay snapshot", async () => {
+  db.findUnique.mockResolvedValueOnce({ ...match, lastSeq: 1 })
+    .mockResolvedValue({ ...match, lastSeq: 3 });
+  db.findMany.mockImplementationOnce(async () => {
+    publish(3);
+    return [row(1)];
+  }).mockResolvedValue([row(1), row(2), row(3)]);
+  const peer = client();
+  await peer.ready();
+  expect(peer.balls()).toEqual([1, 2, 3]);
+});
+
 it("repairs a live callback gap from persistence before accepting later deliveries",async () => {
   const a = client("matchId=demo");
   await a.ready();
@@ -166,4 +179,71 @@ it("buffers commentary during replay until the corresponding delivery has been s
   await c.ready();
   expect(c.messages.map(m=>m.type)).toEqual(["ball","commentary","match_state"]);
   expect(c.messages[1]).toMatchObject({seq:2,source:"ai",text:"Single"});
+});
+
+
+async function rejected(status: number, origin?: string) {
+  const socket = new WebSocket(url + "/ws?matchId=demo", { origin });
+  const [error] = await once(socket, "error");
+  expect(error.message).toContain("Unexpected server response: " + status);
+}
+
+it("accepts an allowlisted browser and rejects disallowed origins", async () => {
+  shutdown = attachStream(server);
+  await rejected(403, "https://other.example");
+  const browser = new WebSocket(url + "/ws?matchId=demo", { origin: env.corsOrigins[0] });
+  await once(browser, "open");
+  expect(browser.readyState).toBe(WebSocket.OPEN);
+});
+
+it("bounds concurrent replay and serves 50 simultaneous clients before rejecting excess capacity", async () => {
+  const previous = [env.WS_MAX_CONNECTIONS, env.WS_MAX_REPLAYS] as const;
+  env.WS_MAX_CONNECTIONS = 50;
+  env.WS_MAX_REPLAYS = 4;
+  let active = 0;
+  let peak = 0;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  db.findUnique.mockResolvedValue({ ...match, lastSeq: 2 });
+  db.findMany.mockImplementation(async () => {
+    active++;
+    peak = Math.max(active, peak);
+    await wait;
+    active--;
+    return [row(1), row(2)];
+  });
+  try {
+    const peers = Array.from({ length: 50 }, () => client());
+    await Promise.all(peers.map(({ ws }) => once(ws, "open")));
+    await vi.waitFor(() => expect(active).toBe(4));
+    await rejected(503);
+    release();
+    await Promise.all(peers.map(peer => peer.ready()));
+    publish(3);
+    await vi.waitFor(() => {
+      for (const peer of peers) expect(peer.balls()).toEqual([1, 2, 3]);
+    });
+    expect(peak).toBe(4);
+    const departed = peers[0]!.ws;
+    const closed = once(departed, "close");
+    departed.close();
+    await closed;
+    await client().ready();
+  } finally {
+    release();
+    [env.WS_MAX_CONNECTIONS, env.WS_MAX_REPLAYS] = previous;
+  }
+});
+
+it.each(["WS_ATTEMPTS_PER_PEER", "WS_ATTEMPTS_GLOBAL"] as const)("rejects a burst at %s", async key => {
+  const previous = env[key];
+  env[key] = 50;
+  shutdown = attachStream(server);
+  try {
+    await Promise.all(Array.from({ length: 50 }, () => rejected(403, "https://other.example")));
+    await rejected(429);
+    expect(db.findUnique).not.toHaveBeenCalled();
+  } finally {
+    env[key] = previous;
+  }
 });

@@ -153,7 +153,7 @@ export async function answer(f:Fact,generate?:Generate) {
 export function askRouter(generate?:Generate,read=snapshot) {
   const router = Router();
   const cache = new Map<string,ReturnType<typeof answer>>();
-  router.post("/:id/ask",rateLimit({limit:10,windowMs:60000,standardHeaders:true,legacyHeaders:false,
+  router.post("/:id/ask",rateLimit({validate:{xForwardedForHeader:false},limit:10,windowMs:60000,standardHeaders:true,legacyHeaders:false,
     message:{error:"Too many questions. Please try again shortly."}}),async(req,res)=>{
     const parsed = body.safeParse(req.body);
     const id = req.params.id;

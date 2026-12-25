@@ -1,10 +1,35 @@
 import "dotenv/config";
+import { isIP } from "node:net";
 import { z } from "zod";
+
+const list = (value: string) => value.split(",").map(part => part.trim());
+
+function validOrigin(value: string, production: boolean) {
+  try {
+    const url = new URL(value);
+    return url.origin === value && (url.protocol === "https:" ||
+      (!production && url.protocol === "http:"));
+  } catch {
+    return false;
+  }
+}
+
+function proxyRange(value: string) {
+  const [ip = "", prefix, ...extra] = value.split("/");
+  const family = isIP(ip);
+  return family !== 0 && !extra.length && (prefix === undefined ||
+    (/^[1-9]\d{0,2}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128)));
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  CORS_ORIGIN: z.string().default("http://localhost:5173"),
+  CORS_ORIGIN: z.string().optional(),
+  TRUST_PROXY: z.string().default("").refine(value => !value || list(value).every(proxyRange)),
+  WS_MAX_CONNECTIONS: z.coerce.number().int().min(50).max(1000).default(128),
+  WS_ATTEMPTS_PER_PEER: z.coerce.number().int().min(50).max(10000).default(120),
+  WS_ATTEMPTS_GLOBAL: z.coerce.number().int().min(50).max(20000).default(300),
+  WS_MAX_REPLAYS: z.coerce.number().int().min(1).max(64).default(16),
   DATABASE_URL: z.string().optional(),
   DIRECT_URL: z.string().optional(),
   JWT_SECRET: z.string().trim().min(32).refine(key => !/^(replace|change|your)/i.test(key)),
@@ -22,8 +47,29 @@ const envSchema = z.object({
   MODERATION_REQUESTS_PER_MINUTE: z.coerce.number().int().min(0).max(60).default(8),
   MODERATION_REQUESTS_PER_DAY: z.coerce.number().int().min(0).max(10000).default(90),
   DEMO_TICK_MS: z.coerce.number().int().min(1000).max(10000).default(2400),
-});
+}).superRefine((value, ctx) => {
+  const production = value.NODE_ENV === "production";
+  if ((production || value.CORS_ORIGIN !== undefined) &&
+      (!value.CORS_ORIGIN || !list(value.CORS_ORIGIN).every(item => validOrigin(item, production)))) {
+    ctx.addIssue({ code: "custom", path: ["CORS_ORIGIN"], message: "Provide explicit origins (HTTPS in production)." });
+  }
+  if (production) {
+    const secret = value.JWT_SECRET;
+    const hex = /^[a-f0-9]+$/i.test(secret);
+    const encoded = hex ? /^(?:[a-f0-9]{2}){32,}$/i.test(secret)
+      : /^[A-Za-z0-9+/_-]{43,}={0,2}$/.test(secret);
+    if (!encoded || new Set(secret).size < (hex ? 12 : 20) || /^(password|secret|example|test|development|012345|123456|abcdef|qwerty)/i.test(secret) ||
+        /^(.{1,32})\1+$/u.test(secret)) {
+      ctx.addIssue({ code: "custom", path: ["JWT_SECRET"], message: "Use at least 32 random bytes encoded as hex or base64." });
+    }
+  }
+}).transform(value => ({
+  ...value,
+  corsOrigins: list(value.CORS_ORIGIN ?? "http://localhost:5173"),
+  trustedProxies: value.TRUST_PROXY ? list(value.TRUST_PROXY) : [],
+}));
 
 export type Env = z.infer<typeof envSchema>;
 
-export const env: Env = envSchema.parse(process.env);
+export const parseEnv = (input: NodeJS.ProcessEnv) => envSchema.parse(input);
+export const env: Env = parseEnv(process.env);

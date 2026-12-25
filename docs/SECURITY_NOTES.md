@@ -13,27 +13,22 @@ This document tracks dependency security decisions, actual exposure, and mitigat
 
 ---
 
-## 2. Temporarily Retained Vulnerabilities — Prisma `6.19.3`
+## 2. Prisma dependency audit
 
-We intentionally keep **`prisma@6.19.3`** and **`@prisma/client@6.19.3`** temporarily rather than running `npm audit fix --force` to jump to `prisma@7.x`.
+The full workspace npm audit with dev dependencies omitted reported four high findings. Prisma 6.19.3 is the latest entry in the compatible 6.19 line. npm offered Prisma 8.0.1 as a breaking upgrade.
 
-### Affected Packages (4 High Advisories in `npm audit`)
-- `prisma` (`6.13.0-dev.1 - 7.10.0`) — transitive via `@prisma/config`
-- `@prisma/config` (`>=6.13.0-dev.1`) — transitive via `deepmerge-ts` and `effect`
-- `deepmerge-ts` (`<8.0.0`) — `GHSA-ggr8-5vv4-36mx`: stack exhaustion when merging recursive object graphs
-- `effect` (`<=3.22.0`) — `GHSA-7589-6fvf-x4pw`: ReDoS in `Schema.TemplateLiteral` compiled regex
+| Installed package | Finding |
+| --- | --- |
+| prisma 6.19.3 | Carries the affected Prisma CLI configuration package. |
+| @prisma/config 6.19.3 | Pins both affected dependencies. |
+| deepmerge-ts 7.1.5 | Recursive merge can exhaust the stack. [GHSA-ggr8-5vv4-36mx](https://github.com/advisories/GHSA-ggr8-5vv4-36mx) |
+| effect 3.21.0 | Schema.TemplateLiteral can cause regular-expression denial of service. [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw) |
 
-### Actual Runtime Exposure
-- **Low / Not exposed to public HTTP or WebSocket traffic.**
-- Both `deepmerge-ts` and `effect` are pulled in by `@prisma/config`, which is used by the **Prisma CLI** (`prisma generate`, `prisma migrate`) when reading local developer configuration files — **not** by Express routes, WebSocket handlers, or untrusted user input.
-- The backend runtime only runs `@prisma/client` query execution with validated inputs and `express.json({ limit: "64kb" })`.
+The generated Prisma Client is the only Prisma entry point used by the public API. Prisma's optional peer relationship keeps the CLI in npm's normal production dependency tree even though this repo declares it as a dev dependency. The remaining exposure is denial of service in tooling that loads attacker-controlled configuration or input. Run generation and migrations from a trusted checkout in a build or admin environment.
 
-### Mitigation Plan
-1. Keep `prisma` CLI as a `devDependency` only (already configured in `server/package.json`) and never expose Prisma CLI commands to user input.
-2. Restrict request body sizes (`64kb` JSON limit) and validate all inputs strictly with `zod@4.x`.
-3. Re-evaluate upgrading to `prisma@7.x` (planned migration to `prisma.config.ts` + PostgreSQL driver adapter) **or** a patched `prisma@6.x` release during **Phase 8 hardening** before final production launch, once M1–M7 are complete and tested.
+Build and generate the Prisma Client for the runtime OS and architecture. In a separate runtime directory with the workspace manifests and lockfile, install with **npm ci --omit=dev --omit=optional**. Copy the built server and the generated **node_modules/.prisma/client** directory, including its query engine, from the matching build. Verify that prisma, @prisma/config, deepmerge-ts and effect are absent and that the app starts. The checkpoint verified that package absence and the production HTTP health endpoint in a staged runtime. Repeat the check on the target host and verify database readiness there.
 
----
+The reduced audit with both omit flags reported zero vulnerabilities. Keep tracking the four findings for the build and migration environment. Adopt a patched compatible Prisma release if one appears, or plan an approved Prisma major upgrade with generation, migration and PostgreSQL integration checks. Avoid overriding Prisma's pinned dependencies across a major version without compatibility verification.
 
 ## 3. Seed Script & Demo Account Security
 
@@ -42,7 +37,7 @@ We intentionally keep **`prisma@6.19.3`** and **`@prisma/client@6.19.3`** tempor
 - Known weak/placeholder strings (including former local defaults) are rejected by `seed.ts`.
 - In production (`NODE_ENV=production`), user seeding is **skipped by default** unless `ALLOW_PRODUCTION_SEED=true` is explicitly set, and admin passwords must be at least 12 characters.
 - Existing dev rows (`admin@krikbuzz.demo`, `fan@krikbuzz.demo`) are left untouched on re-seed so rotated passwords are never overwritten.
-- **Action before public deployment:** Because the initial local seed ran before this hardening, **rotate the password or remove the `admin@krikbuzz.demo` account** before exposing any public production database (and never publish an admin password in `README.md` or client code).
+- Rotate the legacy demo administrator before public deployment using the procedure below.
 
 ---
 
@@ -89,3 +84,23 @@ The worker claims pending rows with a durable lease across all cycles. It altern
 Apply the additive `20261225000000_ai_reliability` migration before running this version with PostgreSQL. From the repository root, run `npm.cmd run db:migrate:deploy` and generate the client with `npm.cmd run db:generate` during build or setup. Validate storage and index build time in staging before applying it to a busy database.
 
 Phase 7A observed Groq headers for 100 daily requests and 8,000 tokens/minute. [Groq documentation](https://console.groq.com/docs/rate-limits) also listed 10 RPM and 200,000 daily tokens for the selected model. Moderation can therefore be unavailable under load. Preserve its fail-closed behavior. Confirm proxy configuration for IP limits on the actual host before public release.
+
+
+## Checkpoint 9D/9E production settings
+
+Set CORS_ORIGIN explicitly to the frontend's exact HTTPS origin or a comma-separated list of origins. Use scheme, host and optional non-default port, with no path or trailing slash. The same allowlist applies to WebSocket clients that send Origin. Clients without Origin remain supported for the public score feed and are still subject to all connection, attempt and replay limits. Origin checking is a browser safeguard.
+
+Leave TRUST_PROXY empty for direct traffic. Behind a reverse proxy, set it to the verified proxy IPs or narrow CIDRs and restrict backend access to the intended proxy path. Configure the outermost proxy to overwrite forwarded headers or append the real client address to the chain. Express walks the chain from the backend outward to the first untrusted address for signup, login and Ask rate limits. Verify two separate client IPs against the actual deployment.
+
+WebSocket attempts use the immediate TCP peer (IPv6 grouped by /56), so viewers behind one proxy share its budget. The defaults are 128 open sockets, 120 attempts per peer and 300 attempts globally per fixed 60-second window, and 16 concurrent replay jobs. Other admitted sockets queue for replay. An exhausted attempt budget returns HTTP 429, a full connection pool returns HTTP 503, and a disallowed Origin returns HTTP 403. Slow clients still reconnect from their last received sequence. Tune the shared peer allowance and enforce per-client limits at the trusted edge if normal reconnects approach it.
+
+Generate a production JWT_SECRET from at least 32 random bytes and store it as hex or base64 in the host's secret manager. Keep one backend instance so the in-memory limits apply across all clients.
+
+### Rotate the legacy demo administrator
+
+1. In a dedicated administrative shell, configure the intended DATABASE_URL and DIRECT_URL through your normal secret store. Confirm the database target before running the command.
+2. Set ROTATE_ADMIN_EMAIL to the current administrator email (normally **admin@krikbuzz.demo**). Inject ROTATE_ADMIN_PASSWORD from a password manager or a masked prompt. Use a unique generated password of 16 to 128 characters. Keep it out of shell history and repository files.
+3. From the repository root run **npm.cmd run db:seed --workspace=server -- --rotate-admin**. The command updates the password hash only for that existing ADMIN row. It checks for concurrent changes and keeps user IDs, roles, predictions and chat intact.
+4. Clear both temporary rotation variables and verify an admin login with the new password. If the legacy account was ever externally reachable, replace JWT_SECRET and restart before opening access to invalidate existing tokens. Replacing the signing key signs out every user.
+
+No credential rotation was run during the checkpoint.

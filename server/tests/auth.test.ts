@@ -5,6 +5,7 @@ import express from "express";
 import { decodeJwt } from "jose";
 import request from "supertest";
 import { beforeEach, expect, it, vi } from "vitest";
+import { env, parseEnv } from "../src/config/env.js";
 import { createApp } from "../src/app.js";
 import { requireAuth, requireRole } from "../src/middleware/auth.js";
 
@@ -81,6 +82,13 @@ it("checks password bytes beyond bcrypt's cutoff", async () => {
   await signIn({ email, password: prefix + password }).expect(200);
   await signIn({ email, password: prefix + randomUUID() }).expect(401);
 });
+it("rejects a multibyte suffix that would match a legacy bcrypt hash after truncation", async () => {
+  const legacy = "\u00e9".repeat(36);
+  await request(app).post("/api/auth/signup").send({ ...signup, password: legacy }).expect(201);
+  await signIn({ email, password: legacy + "x" }).expect(401);
+  await signIn({ email, password: legacy }).expect(200);
+});
+
 it("requires a token", async () => {
   await request(app).post(simulate).expect(401);
 });
@@ -119,4 +127,44 @@ it("admits a current admin and respects a later demotion", async () => {
 it("limits repeated requests across login and signup", async () => {
   for (let i = 0; i < 10; i++) await signIn({}).expect(400);
   await request(app).post("/api/auth/signup").send(signup).expect(429).expect("Retry-After", /\d+/);
+});
+
+
+it("sets security headers, preserves CORS, and rejects bodies over 64 KB", async () => {
+  const response = await request(app).get("/api/health").set("Origin", env.corsOrigins[0]!).expect(200)
+    .expect("X-Content-Type-Options", "nosniff").expect("X-Frame-Options", "DENY")
+    .expect("Content-Security-Policy", /frame-ancestors 'none'/)
+    .expect("Access-Control-Allow-Origin", env.corsOrigins[0]!);
+  expect(response.headers).not.toHaveProperty("x-powered-by");
+  await signIn({ password: "x".repeat(65536) }).expect(413, { error: "Invalid request body." });
+});
+
+it("requires explicit HTTPS origins and rejects weak secrets and unsafe proxy settings in production", () => {
+  const production = { NODE_ENV: "production", JWT_SECRET: env.JWT_SECRET, CORS_ORIGIN: "https://example.org" };
+  expect(parseEnv({ ...production, TRUST_PROXY: "127.0.0.1, 10.1.0.0/24" }).trustedProxies)
+    .toEqual(["127.0.0.1", "10.1.0.0/24"]);
+  expect(() => parseEnv({ ...production, CORS_ORIGIN: undefined })).toThrow(/CORS_ORIGIN/);
+  expect(() => parseEnv({ ...production, CORS_ORIGIN: "https://example.org/path,*" })).toThrow(/CORS_ORIGIN/);
+  expect(() => parseEnv({ ...production, JWT_SECRET: "x".repeat(64) })).toThrow(/JWT_SECRET/);
+  expect(() => parseEnv({ ...production, TRUST_PROXY: "true" })).toThrow(/TRUST_PROXY/);
+});
+
+it.each([false, true])("enforces auth and Ask IP limits with trusted proxy set to %s", async trusted => {
+  const previous = env.trustedProxies;
+  env.trustedProxies = trusted ? ["127.0.0.1"] : [];
+  try {
+    const proxied = createApp();
+    const hit = (path: string, ip: string, forged: string) => request(proxied).post(path)
+      .set("X-Forwarded-For", forged + ", " + ip).send({});
+    for (let i = 0; i < 10; i++) {
+      await hit("/api/auth/login", "192.0.2.1", "198.51.100." + i).expect(400);
+      await hit("/api/matches/demo/ask", "192.0.2.1", "198.51.100." + i).expect(400);
+    }
+    await hit("/api/auth/signup", "192.0.2.1", "198.51.100.30").expect(429);
+    await hit("/api/matches/demo/ask", "192.0.2.1", "198.51.100.30").expect(429);
+    await hit("/api/auth/login", "192.0.2.2", "198.51.100.30").expect(trusted ? 400 : 429);
+    await hit("/api/matches/demo/ask", "192.0.2.2", "198.51.100.30").expect(trusted ? 400 : 429);
+  } finally {
+    env.trustedProxies = previous;
+  }
 });

@@ -1,15 +1,18 @@
 import { onCommentary } from "../ai/commentary.js";
 import { onChat } from "../modules/chat/router.js";
+import { ipKeyGenerator } from "express-rate-limit";
+import { env } from "../config/env.js";
 import type { Server } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 import { prisma } from "../db/prisma.js";
 import { onDelivery, replay, type DeliveryEvent } from "../modules/matches/service.js";
 
 function subscription(url: string) {
-  const query = new URLSearchParams(url.slice(url.indexOf("?") + 1));
+  if (!url.startsWith("/ws?") || url.length > 1024) return null;
+  const query = new URLSearchParams(url.slice(4));
   const id = query.get("matchId") ?? "";
   const since = query.get("since") ?? "0";
-  if (!/^[\w-]{1,128}$/.test(id) || !/^\d+$/.test(since) || Number(since) > 2147483647 ||
+  if (!/^[\w-]{1,128}$/.test(id) || !/^[0-9]{1,10}$/.test(since) || Number(since) > 2147483647 ||
       query.size !== (query.has("since") ? 2 : 1)) return null;
   return { id, since: Number(since) };
 }
@@ -26,7 +29,47 @@ function frame(event: DeliveryEvent) {
 }
 
 export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 1024 * 1024) {
-  const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 1024 });
+  let stopping = false;
+  let windowEnd = 0;
+  let attempts = 0;
+  const peerAttempts = new Map<string, number>();
+  const wss = new WebSocketServer({
+    server, path: "/ws", maxPayload: 1024, perMessageDeflate: false,
+    verifyClient: ({ req }, accept) => {
+      const now = performance.now();
+      if (now >= windowEnd) {
+        windowEnd = now + 60_000;
+        attempts = 0;
+        peerAttempts.clear();
+      }
+      const peer = ipKeyGenerator((req.socket.remoteAddress ?? "").replace(/^::ffff:(?=\d)/i, ""));
+      const count = peerAttempts.get(peer) ?? 0;
+      if (count >= env.WS_ATTEMPTS_PER_PEER || attempts >= env.WS_ATTEMPTS_GLOBAL) {
+        return accept(false, 429, "Too Many Requests");
+      }
+      attempts++;
+      peerAttempts.set(peer, count + 1);
+      if (req.headers.origin !== undefined && !env.corsOrigins.includes(req.headers.origin)) {
+        return accept(false, 403, "Forbidden");
+      }
+      if (stopping || wss.clients.size >= env.WS_MAX_CONNECTIONS) {
+        return accept(false, 503, "Service Unavailable");
+      }
+      accept(true);
+    },
+  });
+
+  // At most one queue entry per admitted socket. Keep the slot until its current DB work returns.
+  let activeReplays = 0;
+  const replayQueue = new Set<() => void>();
+  function drainReplays() {
+    while (!stopping && activeReplays < env.WS_MAX_REPLAYS) {
+      const start = replayQueue.values().next().value;
+      if (!start) return;
+      replayQueue.delete(start);
+      start();
+    }
+  }
   const waiting = new WeakSet<WebSocket>();
   const heartbeat = setInterval(() => {
     for (const socket of wss.clients) {
@@ -71,6 +114,7 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       }
       socket.send(data);
       cursor = event.seq;
+      pending.delete(cursor);
       if (board) socket.send(board);
       const update = updates.get(cursor);
       if (update) sendUpdate(update);
@@ -84,7 +128,7 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       pending.set(event.seq, event);
       if (pending.size > 512) return socket.close(1013, "Replay overflow");
       // Concurrent transaction callbacks can arrive in reverse commit order.
-      if (!replaying) void catchUp();
+      if (!replaying) queueReplay();
     });
     socket.once("close", unsubscribe);
     // The browser reloads the latest chat window on ready, covering replay.
@@ -97,14 +141,33 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       socket.send(data);
     }));
 
-    async function catchUp() {
+    const startReplay = () => {
+      activeReplays++;
+      void catchUp().finally(() => {
+        activeReplays--;
+        drainReplays();
+      });
+    };
+    socket.once("close", () => {
+      replayQueue.delete(startReplay);
+      pending.clear();
+      updates.clear();
+    });
+
+    function queueReplay() {
+      if (stopping || !open()) return;
       replaying = true;
+      replayQueue.add(startReplay);
+      drainReplays();
+    }
+
+    async function catchUp() {
       try {
         const match = await prisma.match.findUnique({ where: { id } });
         if (!open()) return;
         if (!match) return socket.close(4404, "Match not found");
         if (cursor > match.lastSeq) return socket.close(4400, "Future sequence");
-        for await (const event of replay(match, cursor)) {
+        for await (const event of replay(match, cursor, open)) {
           if (!open()) return;
           send(pending.get(event.seq) ?? event);
           if (!open()) return;
@@ -112,7 +175,13 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
         if (!open()) return;
         // No await between draining the sorted buffer and switching to live.
         for (const seq of [...pending.keys()].sort((a, b) => a - b)) {
-          if (seq > cursor) send(pending.get(seq)!);
+          if (seq <= cursor) continue;
+          if (seq !== cursor + 1) {
+            // A commit after the snapshot may arrive before its predecessor's callback.
+            replayQueue.add(startReplay);
+            return;
+          }
+          send(pending.get(seq)!);
           if (!open()) return;
         }
         pending.clear();
@@ -122,10 +191,13 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
         socket.close(1011, "Replay unavailable");
       }
     }
-    void catchUp();
+    queueReplay();
   });
 
   return () => new Promise<void>(resolve => {
+    stopping = true;
+    replayQueue.clear();
+    peerAttempts.clear();
     clearInterval(heartbeat);
     const deadline = setTimeout(() => {
       for (const socket of wss.clients) socket.terminate();

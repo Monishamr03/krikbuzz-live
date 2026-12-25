@@ -12,10 +12,22 @@ import { createReadiness } from "./runtime/readiness.js";
 
 export function createApp(provider:AiProvider = createProvider(), ready = createReadiness()) {
   const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", env.trustedProxies.length ? env.trustedProxies : false);
+  app.use((_req, res, next) => {
+    res.set({
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+    });
+    if (env.NODE_ENV === "production") res.set("Strict-Transport-Security", "max-age=31536000");
+    next();
+  });
 
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(",").map((origin) => origin.trim()),
+      origin: env.corsOrigins,
       credentials: true,
       exposedHeaders: ["Retry-After"],
     })

@@ -4,7 +4,6 @@ import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import WebSocket from "ws";
 
-process.env.NODE_ENV = "production";
 const { createApp } = await import("../dist/app.js");
 const { prisma } = await import("../dist/db/prisma.js");
 const { onDelivery } = await import("../dist/modules/matches/service.js");
