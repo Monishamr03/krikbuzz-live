@@ -32,7 +32,7 @@ export function describe(b: Ball) {
   if (b.isWicket) return "Bowled";
   if (b.extraType === "WIDE") return "Wide";
   if (b.extraType === "NO_BALL") return "No-ball";
-  return ["Dot ball", "Single", "Two runs", "Three runs", "Four", "Five runs", "Six"][b.totalRuns];
+  return ["Dot ball", "Single", "Two runs", "Three runs", "Four", "Five runs", "Six"][b.totalRuns] ?? `${b.totalRuns} runs`;
 }
 
 export function summarize(balls: Ball[]) {

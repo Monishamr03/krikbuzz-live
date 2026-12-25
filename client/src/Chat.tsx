@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { base, type Session } from "./auth";
 import type { Message, Status } from "./stream";
 
@@ -36,7 +36,8 @@ export function useChat(status: Status) {
     void recover();
     return () => controller.abort();
   }, [status, attempt, merge]);
-  return { messages, merge, history, retry: () => setAttempt(n => n + 1) };
+  const retry = useCallback(() => setAttempt(n => n + 1), []);
+  return useMemo(() => ({ messages, merge, history, retry }), [messages, merge, history, retry]);
 }
 
 export async function sendChat(token: string, text: string): Promise<Message> {
@@ -56,7 +57,7 @@ export async function sendChat(token: string, text: string): Promise<Message> {
 }
 
 type Props = ReturnType<typeof useChat> & { session: Session | null; status: Status; visible?: boolean };
-export default function Chat({ messages, merge, history, retry, session, status, visible = true }: Props) {
+const Chat = memo(function Chat({ messages, merge, history, retry, session, status, visible = true }: Props) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
@@ -80,7 +81,7 @@ export default function Chat({ messages, merge, history, retry, session, status,
     } finally { setSending(false); }
   }
   return <section className="fan-chat" aria-labelledby="chat-title">
-    <h2 id="chat-title">Live Fan Chat <span role="status">{status}</span></h2>
+    <h2 id="chat-title">Live Fan Chat <span>{status}</span></h2>
     <div ref={log} role="log" aria-label="Recent messages" tabIndex={0} onScroll={({currentTarget: el}) => {
       pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
     }}>
@@ -103,4 +104,5 @@ export default function Chat({ messages, merge, history, retry, session, status,
       <p role="status">{sending ? "Checking message…" : notice}</p>
     </form> : <p><a href="#login">Log in</a> to join the chat.</p>}
   </section>;
-}
+});
+export default Chat;

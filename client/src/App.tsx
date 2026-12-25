@@ -94,7 +94,8 @@ export default function App() {
     finally { setBusy(false); }
   }
 
-  return <main>
+  return <div className="app-shell">
+    <a className="skip-link" href="#main-content">Skip to main content</a>
     <header className="site-header"><Brand/>
       {viewing && <nav className="section-nav" aria-label="Match sections">
         {matchViews.map(({ id, hash, label }) =>
@@ -107,6 +108,7 @@ export default function App() {
           : !checking && <a href="#login">Log in</a>)}
       </nav>
     </header>
+    <main id="main-content" tabIndex={-1}>
     {viewing ? <MatchCentre view={matchView} session={session} onStatus={setConnection} /> : <>
     <div className="layout">
       <aside aria-hidden="true">
@@ -151,5 +153,6 @@ export default function App() {
       </section>
     </div>
     </>}
-  </main>;
+    </main>
+  </div>;
 }

@@ -6,7 +6,14 @@
   --muted: #a9b9b4;
   font-family: "Segoe UI", system-ui, sans-serif;
 }
-main { min-height: 100svh; background: #0b1011; color: #f6f5ea; }
+.app-shell { min-height: 100svh; background: #0b1011; color: #f6f5ea; }
+main { background: #0b1011; color: #f6f5ea; }
+.skip-link {
+  position: absolute; left: -9999px; top: .5rem; z-index: 100;
+  background: #fff4be; color: #070B11; padding: .6rem 1rem; border-radius: .4rem;
+  font: 700 .95rem/1.2 "Segoe UI", system-ui, sans-serif;
+}
+.skip-link:focus { left: .5rem; }
 header {
   display: flex; align-items: center; gap: .5rem;
   height: 5rem; padding-inline: 6vw; border-bottom: 1px solid #293031;
@@ -46,7 +53,8 @@ button, a { cursor: pointer; font-weight: 700; color: var(--mint); }
 }
 .action span { font-size: 1.5rem; }
 .action:hover { background: #8affc9; }
-:disabled { cursor: wait; opacity: .75; }
+:disabled { cursor: not-allowed; opacity: .75; }
+[aria-busy="true"]:disabled, fieldset:disabled [aria-busy="true"] { cursor: wait; }
 :focus-visible { outline: 3px solid #fff4be; outline-offset: 3px; }
 .switch { margin-top: 1.4rem; text-align: center; }
 a:hover { text-decoration: underline; }

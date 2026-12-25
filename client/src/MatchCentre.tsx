@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base, type Session } from "./auth";
 import { chase, describe, type Match } from "./cricket";
 import { followDemo, type Snapshot, type Status, type Standing } from "./stream";
@@ -21,7 +21,7 @@ export const matchViews = [
 ] as const;
 type View = typeof matchViews[number]["id"];
 
-function Controls({ token }: { token: string }) {
+const Controls = memo(function Controls({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   async function simulate(body: object) {
@@ -47,7 +47,7 @@ function Controls({ token }: { token: string }) {
     <button onClick={() => simulate({ extraType: "NO_BALL" })}>No-ball</button>
     <p role="status">{busy ? "Recording…" : notice}</p>
   </fieldset>;
-}
+});
 
 export default function MatchCentre({ view, session, onStatus }: {
   view: View; session: Session | null; onStatus: (value: Status) => void;
@@ -55,6 +55,7 @@ export default function MatchCentre({ view, session, onStatus }: {
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>("Connecting");
   const [sync, setSync] = useState<{ rows?: Standing[] }>({});
+  const [retryKey, setRetryKey] = useState(0);
   const chat = useChat(status);
   const lastLiveSeq = useRef<number | undefined>(undefined);
   const [highlightSeq, setHighlightSeq] = useState<number>();
@@ -64,14 +65,19 @@ export default function MatchCentre({ view, session, onStatus }: {
     setHighlightSeq(lastLiveSeq.current === liveSeq ? undefined : liveSeq);
     lastLiveSeq.current = liveSeq;
   }, [view, liveSeq]);
-  useEffect(() => followDemo(setData, value => { setStatus(value); onStatus(value); }, rows => setSync({ rows }), chat.merge), [chat.merge, onStatus]);
-  if (!data) return <div className="centre" role="status">{status} · {status === "Connecting" ? "Loading match centre…" : "Score unavailable"}</div>;
+  useEffect(() => followDemo(setData, value => { setStatus(value); onStatus(value); }, rows => setSync({ rows }), chat.merge), [chat.merge, onStatus, retryKey]);
+  if (!data) return <div className="centre initial-state" role={status === "Connecting" ? "status" : "alert"}>
+    <p>{status === "Connecting" ? "Loading match centre…"
+      : status === "Offline" ? "You are offline. Check your connection to load the live match."
+      : "Score feed unavailable right now. Reconnecting automatically…"}</p>
+    {status !== "Connecting" && <button className="retry-btn" onClick={() => setRetryKey(n => n + 1)}>Retry now</button>}
+  </div>;
   const { match: m, balls } = data;
   const pursuit = chase(m);
   const showChat = overview || view === "fan-zone";
   return <div className="centre" data-view={view}>
     {overview ? <Arena match={m} balls={balls} status={status} liveSeq={highlightSeq}/>
-      : <CompactScore match={m}/>}
+      : <CompactScore match={m} status={status}/>}
     {!overview && <h1 className="view-heading">{matchViews.find(tab => tab.id === view)?.label}</h1>}
     <div className="view-content">
       <div className="coverage-panel" hidden={!overview && view !== "commentary"}><Timeline balls={balls} freshSeq={highlightSeq}/></div>
@@ -84,30 +90,36 @@ export default function MatchCentre({ view, session, onStatus }: {
           visible={showChat}/></div>
       </Predictions>
     </div>
-    <footer className="match-footer">{m.previousResult && <span>Previous match · {m.previousResult}</span>}<span>Demo match · Cycle {m.cycle}</span></footer>
+    <footer className="match-footer">
+      {m.previousResult && <span>Previous match · {m.previousResult}</span>}
+      <span>Demo match · Cycle {m.cycle} · Last delivery #{m.lastSeq}</span>
+    </footer>
   </div>;
 }
 
-function CompactScore({ match }: { match: Match }) {
-  return <section className="compact-score" aria-label="Live scoreboard" aria-live="polite" aria-atomic="true">
+export function CompactScore({ match, status }: { match: Match; status: Status }) {
+  return <section className="compact-score" aria-label="Match scoreboard">
     <span className="compact-team">{match.battingTeam} <small>Batting</small></span>
     <strong>{match.runs}<span>/{match.wickets}</span></strong>
     <span className="compact-team">{match.bowlingTeam} <small>Bowling</small></span>
     <p>Innings {match.currentInnings} · {match.overs} overs · RR {match.runRate.toFixed(2)}
-      {match.result ? ` · ${match.result}` : match.targetRuns !== null ? ` · Target ${match.targetRuns}` : ""}</p>
+      {match.result ? ` · ${match.result}` : match.targetRuns !== null ? ` · Target ${match.targetRuns}` : ""}
+      {" · "}<span className="compact-status" data-status={status}>{status === "Live" ? `Live · #${match.lastSeq}` : `${status} · Last #${match.lastSeq}`}</span></p>
   </section>;
 }
 
-function Timeline({ balls, freshSeq }: { balls: Snapshot["balls"]; freshSeq?: number }) {
+const Timeline = memo(function Timeline({ balls, freshSeq }: { balls: Snapshot["balls"]; freshSeq?: number }) {
   const [commentary, setCommentary] = useState(true);
-  return <section className="timeline" aria-label="Match coverage">
+  const reversed = useMemo(() => balls.slice().reverse(), [balls]);
+  return <section className="timeline" aria-labelledby="timeline-heading">
+    <h2 id="timeline-heading" className="sr-only">Match coverage</h2>
     <div className="panel-switch" role="group" aria-label="Coverage view">
       <button aria-pressed={commentary} onClick={() => setCommentary(true)}>Live Commentary</button>
       <button aria-pressed={!commentary} onClick={() => setCommentary(false)}>Over Timeline</button>
     </div>
     <div className="timeline-feed" tabIndex={0} aria-label="Recent deliveries">
-        {!balls.length && <p>Waiting for play to begin.</p>}
-        <ol>{balls.slice().reverse().map((b, index, reversed) => <li key={b.seq} data-tone={ballTone(b)} data-fresh={b.seq === freshSeq || undefined}>
+        {!reversed.length && <p>Waiting for play to begin.</p>}
+        <ol>{reversed.map((b, index) => <li key={b.seq} data-tone={ballTone(b)} data-fresh={b.seq === freshSeq || undefined}>
           {(reversed[index - 1]?.over !== b.over || reversed[index - 1]?.innings !== b.innings) &&
             <div className="over-marker">Innings {b.innings} &middot; Over {b.over ?? Number(b.overLabel.split(".")[0]) + 1}</div>}
           <span>{b.overLabel}</span><Indicator ball={b}/>
@@ -120,4 +132,4 @@ function Timeline({ balls, freshSeq }: { balls: Snapshot["balls"]; freshSeq?: nu
         </li>)}</ol>
     </div>
   </section>;
-}
+});

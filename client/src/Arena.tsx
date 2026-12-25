@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import { Crest } from "./Identity";
 import { chase, describe, label, summarize, type Ball, type Match } from "./cricket";
 import type { Status } from "./stream";
@@ -11,7 +12,7 @@ export function ballTone(ball: Ball) {
 }
 
 export function Indicator({ ball }: { ball: Ball }) {
-  return <b className="marker" data-tone={ballTone(ball)} aria-label={describe(ball)}>{label(ball)}</b>;
+  return <b className="marker" role="img" data-tone={ballTone(ball)} aria-label={`${label(ball)}: ${describe(ball)}`}>{label(ball)}</b>;
 }
 
 function Team({ name, role }: { name: string; role: string }) {
@@ -20,22 +21,30 @@ function Team({ name, role }: { name: string; role: string }) {
   </div>;
 }
 
-export default function Arena({ match: m, balls, status, liveSeq }: {
+const Arena = memo(function Arena({ match: m, balls, status, liveSeq }: {
   match: Match; balls: Ball[]; status: Status; liveSeq?: number;
 }) {
-  const innings = balls.filter(ball => ball.cycle === m.cycle && ball.innings === m.currentInnings);
+  const { innings, complete, batters, bowlers, battingKnown } = useMemo(() => {
+    const filtered = balls.filter(ball => ball.cycle === m.cycle && ball.innings === m.currentInnings);
+    const isComplete = filtered.length > 0
+      && filtered.filter(ball => ball.extraType === "NONE").length === m.legalBallsBowled
+      && filtered.filter(ball => ball.isWicket).length === m.wickets
+      && filtered.reduce((runs, ball) => runs + ball.totalRuns, 0) === m.runs;
+    const summary = summarize(filtered);
+    return {
+      innings: filtered,
+      complete: isComplete,
+      batters: summary.batters,
+      bowlers: summary.bowlers,
+      battingKnown: isComplete && filtered.every(ball => ball.batterRuns !== undefined),
+    };
+  }, [balls, m.cycle, m.currentInnings, m.legalBallsBowled, m.wickets, m.runs]);
   const latest = innings.at(-1);
   const fresh = !!latest && status === "Live" && latest.seq === liveSeq;
   const event = latest && ballTone(latest);
   const callout = fresh && event && ["four", "six", "wicket"].includes(event);
   const pursuit = chase(m);
   const ballsLeft = Math.max(0, m.maxOversPerInnings * 6 - m.legalBallsBowled);
-  const complete = innings.length > 0
-    && innings.filter(ball => ball.extraType === "NONE").length === m.legalBallsBowled
-    && innings.filter(ball => ball.isWicket).length === m.wickets
-    && innings.reduce((runs, ball) => runs + ball.totalRuns, 0) === m.runs;
-  const { batters, bowlers } = summarize(innings);
-  const battingKnown = complete && innings.every(ball => ball.batterRuns !== undefined);
   const bowler = complete && m.bowler ? bowlers.get(m.bowler) : undefined;
   const inOver = Math.min(6, Math.max(0, m.legalBallsBowled - (Math.max(1, m.currentOver) - 1) * 6));
   const telemetry = [
@@ -49,14 +58,17 @@ export default function Arena({ match: m, balls, status, liveSeq }: {
       <h1 id="arena-title" className="sr-only">The Intelligent Cricket Arena</h1>
       <div className="arena-matchup">
         <Team name={m.battingTeam} role="Batting"/>
-        <div className="arena-score" aria-live="polite" aria-atomic="true">
+        <div className="arena-score">
           <svg className="score-frame" viewBox="0 0 440 168" preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <linearGradient id="score-edge" x2="0.6" y2="1"><stop stopColor="#FFD191"/><stop offset=".48" stopColor="#52647C"/><stop offset="1" stopColor="#FF981A"/></linearGradient>
             </defs>
             <path d="M56 2H384Q402 2 407 21L438 143Q444 166 420 166H20Q-3 166 2 143L33 21Q38 2 56 2Z"/>
           </svg>
-          <div className="score-meta"><span>Demo {m.cycle} · Innings {m.currentInnings}</span><span data-status={status}>{status}</span></div>
+          <div className="score-meta">
+            <span>Demo {m.cycle} · Innings {m.currentInnings}</span>
+            <span data-status={status}>{status === "Live" ? "Live" : `${status} · #${m.lastSeq}`}</span>
+          </div>
           <div className="score" key={m.lastSeq} data-fresh={fresh || undefined}>{m.runs}<span>/{m.wickets}</span></div>
           <p>{m.overs} <span>overs</span> <i aria-hidden="true"/> <span>RR</span> {m.runRate.toFixed(2)}</p>
         </div>
@@ -94,4 +106,5 @@ export default function Arena({ match: m, balls, status, liveSeq }: {
       </div></div>
     </section>
   </>;
-}
+});
+export default Arena;

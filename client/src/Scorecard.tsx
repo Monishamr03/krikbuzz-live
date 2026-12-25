@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Indicator } from "./Arena";
 import { chase, summarize, type Ball, type Match } from "./cricket";
 
@@ -16,26 +16,33 @@ function Progression({ balls }: { balls: Ball[] }) {
     36 + index * 312 / Math.max(1, balls.length - 1),
     89 - ball.inningsRuns / max * 72,
   ]);
+  const last = points.at(-1);
   return <figure className="progression">
     <figcaption>Run progression <span>Deliveries #{first.seq}&ndash;#{balls.at(-1)?.seq}</span></figcaption>
     <svg viewBox="0 0 360 105" role="img" aria-label={`Recorded cumulative score from ${first.inningsRuns} to ${balls.at(-1)?.inningsRuns} runs`}>
       <path d="M36 17H350 M36 53H350 M36 89H350" className="chart-grid"/>
       <text x="4" y="21">{max}</text><text x="4" y="93">0</text>
       <polyline points={points.map(point => point.join(",")).join(" ")} className="chart-line"/>
-      {points.map(([x, y], index) => <circle key={index} cx={x} cy={y} r="2.5"/>)}
+      {points.length <= 40
+        ? points.map(([x, y], index) => <circle key={index} cx={x} cy={y} r="2.5"/>)
+        : last && <circle cx={last[0]} cy={last[1]} r="3.5"/>}
     </svg>
   </figure>;
 }
 
-export default function Scorecard({ balls, match, overview }: { balls: Ball[]; match: Match; overview: boolean }) {
+const Scorecard = memo(function Scorecard({ balls, match, overview }: { balls: Ball[]; match: Match; overview: boolean }) {
   const { cycle } = match;
   const pursuit = chase(match);
   const [dashboardView, setDashboardView] = useState<typeof intelligenceViews[number]>("Match Intelligence");
   const [selection, setSelection] = useState<{ cycle: number; innings: number }>();
-  const innings = [...new Set(balls.filter(ball => ball.cycle === cycle).map(ball => ball.innings))];
-  const active = selection?.cycle === cycle && innings.includes(selection.innings) ? selection.innings : innings.at(-1);
-  const sample = balls.filter(ball => ball.cycle === cycle && ball.innings === active);
-  const { batters, bowlers } = summarize(sample);
+  const { innings, active, sample, batters, bowlers } = useMemo(() => {
+    const cycleBalls = balls.filter(ball => ball.cycle === cycle);
+    const inningsList = [...new Set(cycleBalls.map(ball => ball.innings))];
+    const activeInnings = selection?.cycle === cycle && inningsList.includes(selection.innings) ? selection.innings : inningsList.at(-1);
+    const inningsSample = cycleBalls.filter(ball => ball.innings === activeInnings);
+    const summary = summarize(inningsSample);
+    return { innings: inningsList, active: activeInnings, sample: inningsSample, ...summary };
+  }, [balls, cycle, selection]);
   return <section className="scorecard" aria-labelledby="scorecard-title">
     {overview && <div className="panel-switch" role="group" aria-label="Match intelligence view">
       {intelligenceViews.map(name =>
@@ -82,4 +89,5 @@ export default function Scorecard({ balls, match, overview }: { balls: Ball[]; m
     </>}
     </div>
   </section>;
-}
+});
+export default Scorecard;

@@ -90,7 +90,10 @@ export default function Predictions({match: m, session, status, sync, children, 
       });
       const data = await response.json();
       if (!response.ok) setNotice(data.error || "Prediction unavailable.");
-      else setPicks(old => [data.prediction, ...old]);
+      else {
+        setPicks(old => [data.prediction, ...old]);
+        setNotice(`Prediction submitted for Over ${m.nextOpenOver} (${selection} runs).`);
+      }
     } catch { setNotice("No confirmation. Checking your prediction…"); }
     finally { setBusy(false); setRetry(n => n+1); }
   }

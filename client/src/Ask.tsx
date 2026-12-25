@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { base } from "./auth";
 
 type Reply = {answer:string; grounded:boolean; source:string; asOfSeq:number; cycle:number};
 
-export default function Ask({chasing}:{chasing:boolean}) {
+const Ask = memo(function Ask({chasing}:{chasing:boolean}) {
   const [question,setQuestion] = useState("");
   const [reply,setReply] = useState<Reply>();
   const [error,setError] = useState("");
@@ -29,8 +29,8 @@ export default function Ask({chasing}:{chasing:boolean}) {
       const data:Reply = await response.json();
       if (!data.answer) throw Error();
       setReply(data);
-    } catch { setError("Match answers are unavailable. Try again shortly."); }
-    finally { setBusy(false); }
+    } catch { if (!controller.signal.aborted) setError("Match answers are unavailable. Try again shortly."); }
+    finally { if (!controller.signal.aborted) setBusy(false); }
   }
   const suggestions = [chasing?"Runs needed to win?":"Current run rate?","Leading batter?","Recent deliveries?"];
   return <section className="ask" aria-labelledby="ask-heading">
@@ -51,4 +51,5 @@ export default function Ask({chasing}:{chasing:boolean}) {
       </>)}
     </div>
   </section>;
-}
+});
+export default Ask;
