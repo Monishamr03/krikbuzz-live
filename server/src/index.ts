@@ -8,12 +8,16 @@ import { attachStream } from "./realtime/stream.js";
 import { generation } from "./ai/generation.js";
 import { createProvider } from "./ai/provider.js";
 import { startCommentary } from "./ai/commentary.js";
-import { runtimeStatus } from "./runtime/monitor.js";
+import { diagnostic, runtimeStatus, safeError } from "./runtime/monitor.js";
+import { aiHealth } from "./ai/coverage.js";
 
 const ai = generation();
+let reporting: Promise<void> | undefined;
 const monitor = setInterval(() => {
-  console.log("AI usage estimate", ai.status());
   console.log("Runtime health", runtimeStatus());
+  reporting ??= aiHealth().then(report => console.log("AI health", report))
+    .catch(error => diagnostic("AI health unavailable", { stage: "ai.health", ...safeError(error) }))
+    .finally(() => { reporting = undefined; });
 }, 300000);
 monitor.unref();
 const server = createServer(createApp({...createProvider(),generate:ai.generate}));
@@ -39,6 +43,7 @@ async function shutdown() {
   await stopCommentary?.();
   await closeStream();
   await stopped;
+  await reporting;
   await prisma.$disconnect();
 }
 

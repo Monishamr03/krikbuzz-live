@@ -5,14 +5,18 @@ import { issueToken } from "../src/middleware/auth.js";
 import { onDelivery, recordDelivery } from "../src/modules/matches/service.js";
 import { startSimulator } from "../src/modules/matches/simulator.js";
 import { runtimeStatus } from "../src/runtime/monitor.js";
+import { startCommentary } from "../src/ai/commentary.js";
+import { generation } from "../src/ai/generation.js";
+import { env } from "../src/config/env.js";
+import { mockAccounting } from "./quota-fixture.js";
 
 const mock = vi.hoisted(() => ({
-  transaction: vi.fn(), findMatch: vi.fn(), findBalls: vi.fn(), findUser: vi.fn(),
+  transaction: vi.fn(), findMatch: vi.fn(), findBalls: vi.fn(), findUser: vi.fn(), updateBalls: vi.fn(),
 }));
 vi.mock("../src/db/prisma.js", () => ({
   prisma: {
     $transaction: mock.transaction, user: { findUnique: mock.findUser },
-    match: { findUnique: mock.findMatch }, ball: { findMany: mock.findBalls },
+    match: { findUnique: mock.findMatch }, ball: { findMany: mock.findBalls, updateMany: mock.updateBalls },
   },
 }));
 const app = createApp();
@@ -106,6 +110,55 @@ it("runs a singleton without overlapping writes and drains on stop", async () =>
   await drained;
   await vi.advanceTimersByTimeAsync(5000);
   expect(write).toHaveBeenCalledTimes(1);
+});
+
+it("publishes successive simulator deliveries while AI reservation and reconciliation are pending", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  const blocked = Promise.withResolvers<void>();
+  const accounting = mockAccounting();
+  const reserve = vi.fn(accounting.reserve).mockImplementationOnce(async (...args) => {
+    await blocked.promise;
+    return accounting.reserve(...args);
+  });
+  const finish = vi.fn(async () => blocked.promise);
+  const transport = vi.fn(async () => Response.json({ success: true, result: {
+    choices: [{ finish_reason: "stop", message: { content: "One run." } }],
+    usage: { prompt_tokens: 20, completion_tokens: 3 },
+  } }));
+  const ai = generation({ ...env, COMMENTARY_PROVIDER: "cloudflare",
+    CLOUDFLARE_ACCOUNT_ID: "1".repeat(32), CLOUDFLARE_API_TOKEN: "fixture" },
+  transport, 8500, { reserve, finish });
+  let persisted = { ...match, updatedAt: new Date(Date.now() - 3000) };
+  const history: unknown[] = [];
+  tx.$queryRaw.mockImplementation(async () => [{ ...persisted, dbNow: new Date() }]);
+  tx.match.update.mockImplementation(async ({ data }) => (persisted = { ...persisted, ...data }));
+  tx.ball.create.mockImplementation(async ({ data }) => {
+    const ball = { ...data, commentarySource: "PENDING" };
+    history.push(ball);
+    return ball;
+  });
+  mock.transaction.mockImplementation(fn => fn({ ...tx, ball: { ...tx.ball, findMany: async () => history } }));
+  mock.findBalls.mockResolvedValue([]);
+  mock.updateBalls.mockResolvedValue({ count: 1 });
+  const published: number[] = [];
+  const off = onDelivery(({ seq }) => published.push(seq));
+  const stopCommentary = startCommentary(ai.generate, "demo");
+  const stop = startSimulator((id, _, gap) => recordDelivery(id, {
+    batterRuns: 1, extraType: "NONE", additionalRuns: 0, isWicket: false,
+  }, gap));
+  try {
+    await vi.advanceTimersByTimeAsync(4800);
+    expect(published).toEqual([1, 2, 3]);
+    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(runtimeStatus()).toMatchObject({ fresh: true, lastPublishedSeq: 3 });
+  } finally {
+    blocked.resolve();
+    await stop();
+    await stopCommentary();
+    off();
+  }
 });
 
 it("recovers from failed commit and ambiguous completion without publishing or allocating duplicate sequences", async () => {

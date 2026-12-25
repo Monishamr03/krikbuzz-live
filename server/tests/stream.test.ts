@@ -6,7 +6,7 @@ import { attachStream } from "../src/realtime/stream.js";
 import type { DeliveryEvent } from "../src/modules/matches/service.js";
 
 const db = vi.hoisted(() => ({
-  findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(),
+  findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(),
   annotations:new Set<(e:import("../src/ai/commentary.js").Commentary)=>void>(),
   listeners: new Set<(event: DeliveryEvent) => void>(),
 }));
@@ -72,6 +72,29 @@ it("broadcasts once to each subscriber and isolates matches",async () => {
     expect(a.balls()).toEqual([1,2]);
     expect(b.balls()).toEqual([1,2]);
   });
+});
+it("keeps publishing through a held and then failed inference", async () => {
+  const worker = await vi.importActual<typeof import("../src/ai/commentary.js")>("../src/ai/commentary.js");
+  db.updateMany.mockResolvedValue({ count: 1 });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const generate = vi.fn(async () => { await held; throw Error("mock inference failed"); });
+  const stop = worker.startCommentary(generate, "demo");
+  try {
+    const socket = client();
+    await socket.ready();
+    publish(1);
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+    publish(2);
+    await vi.waitFor(() => expect(socket.balls()).toEqual([1,2]));
+    release();
+    publish(3);
+    await vi.waitFor(() => {
+      expect(socket.balls()).toEqual([1,2,3]);
+      expect(generate).toHaveBeenCalledTimes(3);
+    });
+    expect(db.updateMany.mock.calls.every(([input]) => !("commentary" in input.data))).toBe(true);
+  } finally { release(); await stop(); }
 });
 it("reconnects with since, drains reversed and overlapping commits during replay, then goes live",async () => {
   const a = client();

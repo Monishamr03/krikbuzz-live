@@ -150,3 +150,22 @@ it("repairs pending history on ready and preserves updates during reconciliation
   await vi.advanceTimersByTimeAsync(0);
   expect(update.mock.calls.at(-1)?.[0].balls.slice(1)).toMatchObject([{commentary:"Single"},{commentary:"Dot ball."}]);
 });
+
+it("retries failed commentary history on the same live socket and keeps delivering balls", async () => {
+  const {ws,fetch,update,status} = await start();
+  const emit = (e:object) => ws.onmessage?.({data:JSON.stringify({matchId:"demo",...e})});
+  emit({type:"ball",seq:2,cycle:1,commentarySource:"pending",match:{id:"demo",lastSeq:2,cycle:1,runRate:1}});
+  fetch.mockRejectedValueOnce(Error("commentary unavailable")).mockResolvedValueOnce(Response.json({
+    balls: [{seq:2,commentary:"Single",commentarySource:"ai"}],
+  }));
+  emit({type:"match_state",event:"ready",lastSeq:2});
+  ws.emit(3);
+  ws.emit(4);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(Socket.all).toEqual([ws]);
+  expect(ws.closed).toBe(false);
+  expect(status).toHaveBeenLastCalledWith("Live");
+  expect(update.mock.calls.at(-1)?.[0]).toMatchObject({
+    match:{lastSeq:4}, balls:[{seq:1},{seq:2,commentary:"Single"},{seq:3},{seq:4}],
+  });
+});

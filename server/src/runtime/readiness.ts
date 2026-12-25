@@ -1,15 +1,12 @@
-import { prisma } from "../db/prisma.js";
-import { runtimeStatus } from "./monitor.js";
+﻿import { prisma } from "../db/prisma.js";
+import { diagnostic, runtimeStatus, safeError } from "./monitor.js";
 
 const probeTimeoutMs = 1000;
 const probeCacheMs = 2000;
 
 async function probeDemo() {
-  // One indexed read checks both connectivity and demo configuration.
-  return prisma.$transaction(async tx => {
-    const demo = await tx.match.findUnique({ where: { id: "demo" }, select: { isAutoLive: true } });
-    return demo?.isAutoLive === true;
-  }, { maxWait: 350, timeout: 650 });
+  const demo = await prisma.match.findUnique({ where: { id: "demo" }, select: { isAutoLive: true } });
+  return demo?.isAutoLive === true;
 }
 
 export function createReadiness(probe = probeDemo, isFresh = () => runtimeStatus().fresh) {
@@ -21,16 +18,32 @@ export function createReadiness(probe = probeDemo, isFresh = () => runtimeStatus
     if (inFlight) return inFlight;
 
     inFlight = new Promise<boolean>(resolve => {
-      const deadline = performance.now() + probeTimeoutMs;
-      function finish(available: boolean) {
+      const start = performance.now();
+      let finished = false;
+      function finish(available: boolean, reason?: string, error?: unknown) {
+        if (finished) return;
+        finished = true;
+        if (reason) diagnostic("Readiness " + reason, {
+          stage: "readiness." + reason, matchId: "demo",
+          durationMs: Math.round(performance.now() - start),
+          ...(reason === "database_error" ? safeError(error) : {}),
+        });
         cached = { available, expires: performance.now() + probeCacheMs };
         resolve(available);
       }
-      const timer = setTimeout(() => finish(false), probeTimeoutMs);
+      const timeout = () => finish(false, "database_timeout");
+      const timer = setTimeout(timeout, probeTimeoutMs);
       // Keep one slot until the driver settles, even after the HTTP deadline.
-      void Promise.resolve().then(probe).catch(() => false).then(available => {
-        if (performance.now() < deadline) finish(available);
-        else finish(false);
+      void Promise.resolve().then(probe).then(
+        available => {
+          if (performance.now() - start >= probeTimeoutMs) timeout();
+          else finish(available, available ? undefined : "demo_unavailable");
+        },
+        error => {
+          if (performance.now() - start >= probeTimeoutMs) timeout();
+          else finish(false, "database_error", error);
+        },
+      ).finally(() => {
         clearTimeout(timer);
         inFlight = undefined;
       });
@@ -38,5 +51,10 @@ export function createReadiness(probe = probeDemo, isFresh = () => runtimeStatus
     return inFlight;
   }
 
-  return async () => await checkDatabase() && isFresh();
+  return async () => {
+    const available = await checkDatabase();
+    const fresh = isFresh();
+    if (!fresh) diagnostic("Readiness simulator_stale", { stage: "readiness.simulator_stale", matchId: "demo" });
+    return available && fresh;
+  };
 }

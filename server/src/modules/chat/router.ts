@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { ChatMessage } from "@prisma/client";
 import type { AiProvider } from "../../ai/provider.js";
+import { QuotaExceeded } from "../../ai/quota.js";
 import { prisma } from "../../db/prisma.js";
 import { requireAuth } from "../../middleware/auth.js";
 
@@ -79,7 +80,11 @@ export function chatRouter(provider: AiProvider) {
       const { allow } = await provider.moderateChat(text);
       if (allow === false) { block(); return; }
       if (allow !== true) throw new Error();
-    } catch {
+    } catch (error) {
+      if (error instanceof QuotaExceeded) {
+        res.set("Retry-After", String(error.retryAfter)).status(429).json({ error: "Chat moderation is at capacity. Please try again later." });
+        return;
+      }
       res.status(503).json({ error: "Moderation is temporarily unavailable. Please try again later." });
       return;
     }

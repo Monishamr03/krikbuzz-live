@@ -106,6 +106,8 @@ model Ball {
   legalBallsBowled Int
   commentary       String?
   commentarySource CommentarySource @default(PENDING)
+  commentaryAttempts Int             @default(0)
+  commentaryRetryAt  DateTime?
   createdAt        DateTime         @default(now())
 
   match            Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
@@ -113,6 +115,32 @@ model Ball {
   @@unique([matchId, seq])
   @@index([matchId, seq])
   @@index([matchId, cycle, innings, over])
+  @@index([commentarySource, commentaryRetryAt, createdAt, matchId, seq], map: "Ball_commentary_recovery_idx")
+  @@index([matchId, createdAt])
+  @@index([matchId, commentarySource, createdAt], map: "Ball_commentary_backlog_idx")
+}
+
+model AiQuotaState {
+  provider      String    @id
+  recent        Json
+  cooldownUntil DateTime?
+}
+
+model AiQuotaDay {
+  provider       String
+  task           String
+  day            String
+  requests       Int   @default(0)
+  estimatedUsage Float @default(0)
+  reportedInput  Float @default(0)
+  reportedOutput Float @default(0)
+  reportedCalls  Int   @default(0)
+  failures       Int   @default(0)
+  exhausted      Int   @default(0)
+  approvals      Int   @default(0)
+  rejections     Int   @default(0)
+
+  @@id([provider, task, day])
 }
 
 model Prediction {

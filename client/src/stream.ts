@@ -44,6 +44,8 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
   let data: Snapshot | undefined;
   let failures = 0;
   let timer: number | undefined;
+  let commentaryTimer: number | undefined;
+  let reconciling = false;
   let controller: AbortController | undefined;
   let socket: WebSocket | undefined;
 
@@ -56,9 +58,11 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
   }
   // A delivery cursor cannot detect commentary committed while disconnected.
   // Once subscribed refresh only missing annotations, never replace the score.
-  async function reconcile(signal:AbortSignal) {
+  async function reconcile(signal:AbortSignal, attempt = 0) {
+    if (reconciling || signal.aborted) return;
     const first = data?.balls.find(b=>b.commentarySource==="pending");
     if (!first) return;
+    reconciling = true;
     try {
       const response = await fetch(base+"/api/matches/demo/balls?since="+(first.seq-1),{
         signal:AbortSignal.any([signal,AbortSignal.timeout(8000)]),cache:"no-store",
@@ -66,10 +70,18 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
       if (!response.ok) throw Error();
       const {balls}:{balls:Ball[]} = await response.json();
       if (!signal.aborted) for (const b of balls) if (b.commentary) merge(b.seq,b.commentary,b.commentarySource);
-    } catch { if (!signal.aborted) retry(); }
+    } catch {
+      if (!signal.aborted && attempt < 5) {
+        commentaryTimer = window.setTimeout(() => void reconcile(signal, attempt + 1), Math.min(15000, 1000 * 2 ** attempt));
+      }
+    } finally {
+      if (!signal.aborted) reconciling = false;
+    }
   }
   function cancel() {
     window.clearTimeout(timer);
+    window.clearTimeout(commentaryTimer);
+    reconciling = false;
     controller?.abort();
     socket?.close();
     socket = undefined;
@@ -122,6 +134,7 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
             ready = true;
             status("Live");
             refresh?.();
+            window.clearTimeout(commentaryTimer);
             void reconcile(signal);
             watchdog();
             return;

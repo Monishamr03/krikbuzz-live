@@ -50,11 +50,11 @@ export async function callBall(b:Play, generate:Generate | undefined, signal:Abo
   return {...event,text:fact.charAt(0).toUpperCase()+fact.slice(1)+".",source:"fallback"};
 }
 
-async function persist(event:Commentary) {
+async function persist(event:Commentary, lease: Date) {
   const {matchId,seq,text,source} = event;
   const saved = await prisma.ball.updateMany({
-    where:{matchId,seq,commentarySource:"PENDING"},
-    data:{commentary:text,commentarySource:source==="ai"?"AI":"FALLBACK"},
+    where:{matchId,seq,commentarySource:"PENDING",commentaryRetryAt:lease},
+    data:{commentary:text,commentarySource:source==="ai"?"AI":"FALLBACK",commentaryRetryAt:null},
   });
   if (saved.count===1) for (const notify of listeners) {
     try { notify(event); } catch (error) {
@@ -63,59 +63,78 @@ async function persist(event:Commentary) {
       });
     }
   }
+  return saved.count === 1;
 }
 
-// The database remains the durable queue. Scan only recent live rows, never
-// spend provider quota walking old pre-M6 cycles. One worker per server.
+type PendingPlay = Play & Pick<Ball, "commentaryAttempts" | "commentaryRetryAt">;
+// Leave headroom under the commentary minute budget for the live 2.4s clock.
+const recoveryBatch = 2;
+const maximumAttempts = 3;
+
+// Leases and attempts live on the pending delivery. Recovery never depends on
+// an in-memory cursor, and a stale worker cannot overwrite a newer claim.
 export function startCommentary(generate?:Generate, onlyMatch?:string) {
   const stop = new AbortController();
-  const queue:Play[] = [];
+  const live: PendingPlay[] = [];
+  const backlog: PendingPlay[] = [];
   const pending = new Set<string>();
   const completed = new Set<string>();
   const unsaved = new Map<string,Commentary>();
+  const jobs = new Set<Promise<void>>();
+  let favorBacklog = false;
   let persistenceFailures = 0;
   let recoveryFailures = 0;
-  // An overload or failed write leaves its row pending. Remember the earliest
-  // affected sequence until a sweep catches up, even beyond the startup window.
-  const missed = new Map<string,number>();
-  function defer(ball:Play) {
-    missed.set(ball.matchId,Math.min(missed.get(ball.matchId)??ball.seq,ball.seq));
+
+  async function process(ball: PendingPlay, key: string) {
+    const start = performance.now();
+    let stage = "commentary.claim";
+    const attempt = ball.commentaryAttempts;
+    const exhausted = attempt >= maximumAttempts;
+    const lease = new Date(Date.now() + (exhausted ? 300_000 : 30_000 * 2 ** attempt));
+    try {
+      const claimed = await prisma.ball.updateMany({
+        where: {
+          matchId: ball.matchId, seq: ball.seq, commentarySource: "PENDING",
+          commentaryAttempts: attempt, commentaryRetryAt: ball.commentaryRetryAt,
+        },
+        data: {
+          commentaryRetryAt: lease,
+          ...(exhausted ? {} : { commentaryAttempts: { increment: 1 } }),
+        },
+      });
+      if (!claimed.count || stop.signal.aborted) return;
+      stage = "commentary.prepare";
+      let inferenceFailed = false;
+      const attemptGeneration: Generate | undefined = !exhausted && generate ? async (...args) => {
+        try { return await generate(...args); }
+        catch (error) { inferenceFailed = true; throw error; }
+      } : undefined;
+      const event = unsaved.get(key) ?? await callBall(ball, attemptGeneration, stop.signal);
+      if (stop.signal.aborted) return;
+      if (inferenceFailed && attempt < maximumAttempts - 1) return;
+      unsaved.set(key,event);
+      if (unsaved.size > 64) unsaved.delete(unsaved.keys().next().value!);
+      stage = "commentary.ball_update";
+      const saved = await persist(event, lease);
+      unsaved.delete(key);
+      persistenceFailures = 0;
+      if (saved) completed.add(key);
+      if (completed.size > 256) completed.delete(completed.values().next().value!);
+    } catch (error) {
+      persistenceFailures++;
+      diagnostic(stage === "commentary.prepare" ? "Commentary processing failed" : "Commentary persistence unavailable", {
+        stage, matchId: ball.matchId, seq: ball.seq,
+        durationMs: Math.round(performance.now() - start), consecutiveFailures: persistenceFailures, ...safeError(error),
+      });
+    }
   }
-  const jobs = new Set<Promise<void>>();
+
   function pump() {
-    while (!stop.signal.aborted && jobs.size<2 && queue.length) {
-      const ball = queue.shift()!;
-      const key = ball.matchId+":"+ball.seq;
-      const cached = unsaved.get(key);
-      const next = cached ? Promise.resolve(cached) : callBall(ball,generate,stop.signal);
-      const job = next.then(async event=>{
-        if (stop.signal.aborted) return;
-        // Retry only the database write on a later sweep, without paying for
-        // another inference when a transient database failure interrupts it.
-        unsaved.set(key,event);
-        if (unsaved.size>64) unsaved.delete(unsaved.keys().next().value!);
-        const start = performance.now();
-        try {
-          await persist(event);
-          persistenceFailures = 0;
-        } catch (error) {
-          defer(ball);
-          persistenceFailures++;
-          diagnostic("Commentary persistence unavailable", {
-            stage: "commentary.ball_update", matchId: ball.matchId, seq: ball.seq,
-            durationMs: Math.round(performance.now() - start), consecutiveFailures: persistenceFailures, ...safeError(error),
-          });
-          return;
-        }
-        unsaved.delete(key);
-        completed.add(key);
-        if (completed.size>256) completed.delete(completed.values().next().value!);
-      }).catch((error: unknown)=>{
-        defer(ball);
-        diagnostic("Commentary processing failed", {
-          stage: "commentary.prepare", matchId: ball.matchId, seq: ball.seq, ...safeError(error),
-        });
-      }).finally(()=>{
+    while (!stop.signal.aborted && jobs.size < 2 && (live.length || backlog.length)) {
+      const ball = (favorBacklog ? backlog.shift() ?? live.shift() : live.shift() ?? backlog.shift())!;
+      favorBacklog = !favorBacklog;
+      const key = ball.matchId + ":" + ball.seq;
+      const job = process(ball, key).finally(() => {
         pending.delete(key);
         jobs.delete(job);
         pump();
@@ -123,38 +142,42 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
       jobs.add(job);
     }
   }
-  function enqueue(ball:Play) {
-    const key = ball.matchId+":"+ball.seq;
-    if (stop.signal.aborted || pending.has(key) || completed.has(key)) return;
-    if (queue.length>=32) return defer(ball);
+
+  function enqueue(ball: PendingPlay, queue: PendingPlay[], capacity: number) {
+    const key = ball.matchId + ":" + ball.seq;
+    if (stop.signal.aborted || pending.has(key) || completed.has(key) || queue.length >= capacity) return;
     pending.add(key);
     queue.push(ball);
     pump();
   }
-  const off = onDelivery(({matchId,ball})=>{
-    if (!onlyMatch || onlyMatch===matchId) queueMicrotask(()=>enqueue({...ball,matchId}));
+
+  const off = onDelivery(({matchId,ball}) => {
+    if (!onlyMatch || onlyMatch === matchId) {
+      queueMicrotask(() => enqueue({...ball, matchId, commentaryAttempts: 0, commentaryRetryAt: null}, live, 32));
+    }
   });
+
   async function recover() {
+    if (backlog.length) return;
     const start = performance.now();
-    let stage = "commentary.recovery_match_read";
-    let matchId = onlyMatch;
-    let seq: number | undefined;
     try {
-      const matches = await prisma.match.findMany({where:{id:onlyMatch},select:{id:true,lastSeq:true}});
-      for (const m of matches) {
-        if (stop.signal.aborted || queue.length>=16) return;
-        matchId = m.id;
-        seq = m.lastSeq;
-        stage = "commentary.recovery_ball_read";
-        const since = missed.get(m.id);
-        const recent = await prisma.ball.findMany({
-          where:{matchId:m.id,seq:{gt:since===undefined ? Math.max(0,m.lastSeq-32) : since-1, lte:m.lastSeq},commentarySource:"PENDING"},
-          orderBy:{seq:since===undefined?"desc":"asc"},take:8,
-        });
-        if (since!==undefined && !recent.length && missed.get(m.id)===since) missed.delete(m.id);
-        if (since!==undefined && recent.length && missed.get(m.id)===since) missed.set(m.id,recent[0]!.seq);
-        for (const row of recent) enqueue(row);
-      }
+      const query = {
+        select: {
+          matchId: true, seq: true, isWicket: true, extraType: true, totalRuns: true,
+          commentaryAttempts: true, commentaryRetryAt: true,
+        },
+        orderBy: [{ commentaryRetryAt: "asc" }, { createdAt: "asc" }, { matchId: "asc" }, { seq: "asc" }],
+      } as const;
+      const scope = { matchId: onlyMatch, commentarySource: "PENDING" as const };
+      const due = await prisma.ball.findMany({
+        ...query, orderBy: [...query.orderBy], where: { ...scope, commentaryRetryAt: { lte: new Date() } }, take: recoveryBatch - 1,
+      });
+      if (stop.signal.aborted) return;
+      const unclaimed = await prisma.ball.findMany({
+        ...query, orderBy: [...query.orderBy], where: { ...scope, commentaryRetryAt: null }, take: recoveryBatch - due.length,
+      });
+      // Keep at least one slot for older, never-claimed rows per sweep.
+      for (const ball of [...due, ...unclaimed]) enqueue(ball, backlog, recoveryBatch);
       if (!stop.signal.aborted) {
         commentaryRecovered();
         recoveryFailures = 0;
@@ -162,21 +185,21 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
     } catch (error) {
       recoveryFailures++;
       diagnostic("Commentary recovery unavailable", {
-        stage, matchId, seq, durationMs: Math.round(performance.now() - start),
+        stage: "commentary.recovery_ball_read", matchId: onlyMatch, durationMs: Math.round(performance.now() - start),
         consecutiveFailures: recoveryFailures, ...safeError(error),
       });
     }
   }
-  let recovering:Promise<void>|undefined;
+  let recovering: Promise<void> | undefined;
   function sweep() {
-    recovering ??= recover().finally(()=>{recovering=undefined;});
+    recovering ??= recover().finally(() => { recovering = undefined; });
   }
   sweep();
-  const timer = setInterval(sweep,15000);
+  const timer = setInterval(sweep, 15_000);
   return async () => {
     off();
     clearInterval(timer);
     stop.abort();
-    await Promise.all([recovering,...jobs]);
+    await Promise.all([recovering, ...jobs]);
   };
 }

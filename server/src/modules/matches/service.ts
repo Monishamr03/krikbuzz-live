@@ -5,7 +5,7 @@ import { nextOver, settle } from "../predictions/service.js";
 import { figures, players, randomDelivery, result, score, type Delivery } from "./engine.js";
 
 export function ballView(ball: Ball) {
-  const { id, matchId, commentarySource, ...fields } = ball;
+  const { id, matchId, commentarySource, commentaryAttempts, commentaryRetryAt, ...fields } = ball;
   const numbers = figures(ball.inningsRuns, ball.legalBallsBowled);
   const position = ball.legalBallInOver ?? (ball.legalBallsBowled % 6 + 1);
   return {
