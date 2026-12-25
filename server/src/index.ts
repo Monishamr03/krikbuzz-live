@@ -8,9 +8,13 @@ import { attachStream } from "./realtime/stream.js";
 import { generation } from "./ai/generation.js";
 import { createProvider } from "./ai/provider.js";
 import { startCommentary } from "./ai/commentary.js";
+import { runtimeStatus } from "./runtime/monitor.js";
 
 const ai = generation();
-const monitor = setInterval(()=>console.log("AI usage estimate",ai.status()),300000);
+const monitor = setInterval(() => {
+  console.log("AI usage estimate", ai.status());
+  console.log("Runtime health", runtimeStatus());
+}, 300000);
 monitor.unref();
 const server = createServer(createApp({...createProvider(),generate:ai.generate}));
 const closeStream = attachStream(server);

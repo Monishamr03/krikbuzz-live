@@ -3,6 +3,7 @@ import { env } from "../src/config/env.js";
 import { generation,neurons } from "../src/ai/generation.js";
 import { validCall,callBall,startCommentary,onCommentary } from "../src/ai/commentary.js";
 import type { DeliveryEvent } from "../src/modules/matches/service.js";
+import { runtimeStatus } from "../src/runtime/monitor.js";
 
 const mock = vi.hoisted(()=>({
   list:vi.fn(),recent:vi.fn(),save:vi.fn(),listener:vi.fn(),
@@ -102,6 +103,33 @@ it("bounds active calls while new balls arrive and never emits a lost conditiona
     await vi.waitFor(()=>expect(mock.save).toHaveBeenCalledTimes(34));
     expect(received).not.toHaveBeenCalled();
   } finally {finish();off();await stop();}
+});
+
+it("distinguishes sanitized recovery and write failures from post-commit notification failures", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const secret = Object.assign(new TypeError("private credential"), { code: "private-code" });
+  mock.list.mockRejectedValueOnce(secret);
+  mock.save.mockRejectedValueOnce(secret).mockResolvedValue({ count: 1 });
+  const bad = onCommentary(() => { throw secret; });
+  const received = vi.fn();
+  const good = onCommentary(received);
+  const stop = startCommentary();
+  try {
+    live(101);
+    live(102);
+    await vi.waitFor(() => expect(received).toHaveBeenCalledWith(expect.objectContaining({ seq: 102 })));
+    for (const [message, stage] of [
+      ["Commentary recovery unavailable", "commentary.recovery_match_read"],
+      ["Commentary persistence unavailable", "commentary.ball_update"],
+      ["Commentary notification failed after commit", "commentary.notify"],
+    ]) expect(warn).toHaveBeenCalledWith(message, expect.objectContaining({ stage, errorClass: "TypeError", code: undefined }));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("private");
+  } finally { bad(); good(); await stop(); }
+  mock.list.mockResolvedValue([]);
+  const started = Date.now();
+  const active = startCommentary();
+  try { await vi.waitFor(() => expect(runtimeStatus().lastCommentaryRecoveryAt).toBeGreaterThanOrEqual(started)); }
+  finally { await active(); }
 });
 
 it("accepts the short recorded calls for each event class",()=>{

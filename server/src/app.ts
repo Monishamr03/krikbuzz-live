@@ -8,8 +8,9 @@ import { matches } from "./modules/matches/router.js";
 import { askRouter } from "./ai/ask.js";
 import { createProvider, type AiProvider } from "./ai/provider.js";
 import { chatRouter } from "./modules/chat/router.js";
+import { createReadiness } from "./runtime/readiness.js";
 
-export function createApp(provider:AiProvider = createProvider()) {
+export function createApp(provider:AiProvider = createProvider(), ready = createReadiness()) {
   const app = express();
 
   app.use(
@@ -24,6 +25,11 @@ export function createApp(provider:AiProvider = createProvider()) {
   // Required contract: GET /api/health -> {"status":"ok"}
   app.get("/api/health", (_req: Request, res: Response) => {
     res.status(200).json({ status: "ok" });
+  });
+  app.get("/api/ready", async (_req, res) => {
+    const available = await ready();
+    res.set("Cache-Control", "no-store").status(available ? 200 : 503)
+      .json({ status: available ? "ready" : "not_ready" });
   });
 
   app.use("/api/auth", authRouter());

@@ -1,5 +1,6 @@
 import type { Ball, Match, Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma.js";
+import { deliveryCommitted, deliveryPublished, diagnostic, safeError } from "../../runtime/monitor.js";
 import { nextOver, settle } from "../predictions/service.js";
 import { figures, players, randomDelivery, result, score, type Delivery } from "./engine.js";
 
@@ -113,33 +114,76 @@ export function onDelivery(listener: (event: DeliveryEvent) => void) {
   return () => subscribers.delete(listener);
 }
 
+export class DeliveryFailure extends Error {
+  readonly code: string | undefined;
+  readonly errorClass: string;
+
+  constructor(readonly stage: string, readonly transactionDurationMs: number,
+    readonly seq: number | undefined, error: unknown) {
+    super("Delivery transaction failed");
+    const details = safeError(error);
+    this.code = details.code;
+    this.errorClass = details.errorClass;
+  }
+}
+
 export async function recordDelivery(id: string, input?: Delivery, minimumGapMs = 0) {
+  const start = performance.now();
+  const duration = () => Math.round(performance.now() - start);
+  let stage = "delivery.transaction_start";
+  let seq: number | undefined;
+  let lockedMatchId: string | undefined;
   const committed = await prisma.$transaction(async tx => {
     // Every writer locks the same row before reading the score or allocating seq.
+    stage = "delivery.match_lock";
     const [row] = await tx.$queryRaw<(Match & { dbNow: Date })[]>`
       SELECT *, clock_timestamp() AT TIME ZONE 'UTC' AS "dbNow"
       FROM "Match" WHERE id = ${id} FOR UPDATE`;
     if (!row) return null;
+    lockedMatchId = row.id;
     const { dbNow, ...current } = row;
     if (minimumGapMs && (!current.isAutoLive ||
         dbNow.getTime() - current.updatedAt.getTime() < minimumGapMs)) return null;
+    stage = "delivery.innings_read";
     const history = await innings(tx, current);
+    stage = "delivery.score";
     const { match, ball } = score(current, history, input ?? randomDelivery());
+    seq = ball.seq;
     const { id: matchId, createdAt, updatedAt, ...state } = match;
+    stage = "delivery.ball_insert";
     const saved = await tx.ball.create({ data: { ...ball, createdAt: dbNow } });
+    stage = "delivery.match_update";
     const snapshot = await tx.match.update({
       where: { id: matchId }, data: { ...state, updatedAt: dbNow },
     });
     const sameInnings = ball.innings === snapshot.currentInnings;
-    return { ball: ballView(saved), match: matchView(snapshot, sameInnings ? [...history, saved] : []),
-      settlement: await settle(tx, saved) };
+    stage = "delivery.settlement";
+    const settlement = await settle(tx, saved);
+    stage = "delivery.snapshot";
+    const result = { ball: ballView(saved), match: matchView(snapshot, sameInnings ? [...history, saved] : []), settlement };
+    stage = "delivery.commit";
+    return result;
+  }).catch((error: unknown) => {
+    const failure = new DeliveryFailure(stage, duration(), seq, error);
+    if (!minimumGapMs) diagnostic("Delivery transaction failed", {
+      stage, matchId: lockedMatchId, seq, transactionDurationMs: failure.transactionDurationMs,
+      errorClass: failure.errorClass, code: failure.code,
+    });
+    throw failure;
   });
 
   if (committed) {
     const event: DeliveryEvent = { ...committed, seq: committed.ball.seq, matchId: id, type: "ball" };
+    const transactionDurationMs = duration();
+    if (id === "demo") deliveryCommitted(event.seq);
     for (const notify of subscribers) {
-      try { notify(event); } catch { console.error("Delivery listener failed"); }
+      try { notify(event); } catch (error) {
+        diagnostic("Delivery notification failed after commit", {
+          stage: "delivery.notify", matchId: id, seq: event.seq, transactionDurationMs, ...safeError(error),
+        });
+      }
     }
+    if (id === "demo") deliveryPublished(event.seq);
   }
   return committed && { ball: committed.ball, match: committed.match };
 }

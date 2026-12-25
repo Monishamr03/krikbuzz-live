@@ -1,5 +1,6 @@
 import { env } from "../../config/env.js";
-import { recordDelivery } from "./service.js";
+import { safeError, simulatorFailed, simulatorSkipped, simulatorStarted, simulatorStopped, simulatorSucceeded } from "../../runtime/monitor.js";
+import { DeliveryFailure, recordDelivery } from "./service.js";
 
 let active: (() => Promise<void>) | undefined;
 
@@ -7,6 +8,7 @@ export function startSimulator(write = recordDelivery) {
   if (active) return active;
   // Leave room within the three-second budget for network and commit latency.
   const interval = Math.min(env.DEMO_TICK_MS, 2400);
+  simulatorStarted();
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
   async function tick() {
@@ -14,9 +16,20 @@ export function startSimulator(write = recordDelivery) {
     let delay = interval;
     try {
       // Also suppress competing processes under the database row lock.
-      if (!await write("demo", undefined, Math.floor(interval * 0.85))) delay = 300;
-    } catch {
-      console.error("Demo tick failed. Retrying.");
+      const result = await write("demo", undefined, Math.floor(interval * 0.85));
+      if (result) simulatorSucceeded(result.ball.seq);
+      else {
+        simulatorSkipped();
+        delay = 300;
+      }
+    } catch (error) {
+      simulatorFailed({
+        matchId: "demo", durationMs: Math.round(performance.now() - start),
+        ...(error instanceof DeliveryFailure ? {
+          stage: error.stage, seq: error.seq, transactionDurationMs: error.transactionDurationMs,
+          code: error.code, errorClass: error.errorClass,
+        } : { stage: "simulator.tick", ...safeError(error) }),
+      });
       delay = 500;
     }
     if (!stopped) timer = setTimeout(() => { current = tick(); },
@@ -25,6 +38,7 @@ export function startSimulator(write = recordDelivery) {
   let current = tick();
   active = async () => {
     stopped = true;
+    simulatorStopped();
     clearTimeout(timer);
     await current;
     active = undefined;

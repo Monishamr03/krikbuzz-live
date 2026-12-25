@@ -343,6 +343,8 @@ After every WebSocket ready, the dashboard reloads the newest 50. Messages durin
 
 ## 2. Helper Endpoints (Additive Only — Do Not Alter Required Routes)
 
+**Readiness** — `GET /api/ready` returns HTTP 200 with `{"status":"ready"}` when the auto-live demo row is reachable and both a simulator tick and a demo publication succeeded within three seconds. Otherwise it returns HTTP 503 with `{"status":"not_ready"}`. The database check has a one-second response budget and shares results for two seconds. Use `GET /api/health` for process liveness, so a temporary database outage does not trigger a liveness restart.
+
 - `GET /api/auth/me` requires a Bearer token and returns `{ "user": { "id": "...", "email": "...", "name": "...", "role": "FAN" } }` with the current server role. Missing, invalid or expired tokens return 401. Signup and login share a 10-request per minute IP limit (429 with Retry-After).
 - `GET /api/matches/:id/predictions/me` *(Auth required)* — returns the logged-in fan's predictions for the current match & cycle so the UI can show locked/pending/scored states after refresh.
 - `GET /api/matches/:id/chat?limit=50` *(Public)* — returns recent approved chat history so messages persist across page reloads.

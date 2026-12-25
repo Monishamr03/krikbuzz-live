@@ -4,6 +4,7 @@ import { createApp } from "../src/app.js";
 import { issueToken } from "../src/middleware/auth.js";
 import { onDelivery, recordDelivery } from "../src/modules/matches/service.js";
 import { startSimulator } from "../src/modules/matches/simulator.js";
+import { runtimeStatus } from "../src/runtime/monitor.js";
 
 const mock = vi.hoisted(() => ({
   transaction: vi.fn(), findMatch: vi.fn(), findBalls: vi.fn(), findUser: vi.fn(),
@@ -105,4 +106,61 @@ it("runs a singleton without overlapping writes and drains on stop", async () =>
   await drained;
   await vi.advanceTimersByTimeAsync(5000);
   expect(write).toHaveBeenCalledTimes(1);
+});
+
+it("recovers from failed commit and ambiguous completion without publishing or allocating duplicate sequences", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  let persisted = { ...match, updatedAt: new Date(Date.now() - 3000) };
+  const published: number[] = [];
+  const committed: number[] = [];
+  const saved = new Map<number, object>();
+  let attempts = 0;
+  const off = onDelivery(({ seq }) => published.push(seq));
+  mock.transaction.mockImplementation(async fn => {
+    const attempt = ++attempts;
+    let next = persisted;
+    const dbNow = new Date();
+    const result = await fn({
+      $queryRaw: async () => [{ ...persisted, dbNow }],
+      match: { update: async ({ data }: { data: typeof persisted }) => (next = { ...persisted, ...data }) },
+      ball: {
+        findMany: async () => [...saved.values()],
+        create: async ({ data }: { data: { seq: number } }) => ({ ...data, commentarySource: "PENDING" }),
+      },
+    });
+    const failure = Object.assign(Error("private password and connection URL"), { code: "P1001", meta: "private key" });
+    if (attempt === 1) throw failure; // Rolled back before commit.
+    if (result) {
+      expect(committed).not.toContain(result.ball.seq);
+      persisted = next;
+      committed.push(result.ball.seq);
+      saved.set(result.ball.seq, result.ball);
+    }
+    if (attempt === 3) throw failure; // The commit succeeded but its response was lost.
+    return result;
+  });
+  const stop = startSimulator((id, _, gap) => recordDelivery(id, {
+    batterRuns: 1, extraType: "NONE", additionalRuns: 0, isWicket: false,
+  }, gap));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(published).toEqual([]);
+    expect(runtimeStatus()).toMatchObject({ fresh: false, consecutiveFailures: 1 });
+    expect(warn).toHaveBeenCalledWith("Demo tick failed. Retrying.", expect.objectContaining({
+      stage: "delivery.commit", matchId: "demo", seq: 1, code: "P1001", errorClass: "Error",
+      transactionDurationMs: expect.any(Number), timestamp: expect.any(String), consecutiveFailures: 1,
+    }));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("private");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(published).toEqual([1]);
+    expect(runtimeStatus()).toMatchObject({ fresh: true, consecutiveFailures: 0 });
+    expect(runtimeStatus(performance.now() + 3001).fresh).toBe(false);
+    await vi.advanceTimersByTimeAsync(5500);
+    expect(committed).toEqual([1, 2, 3]);
+    expect(published).toEqual([1, 3]);
+    expect(runtimeStatus()).toMatchObject({ fresh: true, lastPublishedSeq: 3, consecutiveFailures: 0 });
+    expect(warn).toHaveBeenCalledWith("Demo publication gap exceeded deadline", expect.objectContaining({ seq: 3 }));
+  } finally { await stop(); off(); }
+  expect(runtimeStatus().fresh).toBe(false);
 });

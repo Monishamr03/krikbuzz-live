@@ -137,7 +137,9 @@ it("settles the old innings atomically and publishes only after commit",async ()
       settlement:{type:"leaderboard",scoredInnings:1,scoredOver:1,actualRuns:6}});
     db.$queryRaw.mockResolvedValueOnce([final]);
     db.$executeRaw.mockRejectedValueOnce(new Error("rollback"));
-    await expect(recordDelivery("demo",single)).rejects.toThrow("rollback");
+    await expect(recordDelivery("demo",single)).rejects.toMatchObject({
+      message: "Delivery transaction failed", stage: "delivery.settlement", seq: 6,
+    });
     expect(listener).toHaveBeenCalledTimes(1);
   } finally { off(); }
 });

@@ -1,6 +1,7 @@
 import type { Ball } from "@prisma/client";
 import { prisma } from "../db/prisma.js";
 import { onDelivery } from "../modules/matches/service.js";
+import { commentaryRecovered, diagnostic, safeError } from "../runtime/monitor.js";
 import type { Generate } from "./provider.js";
 
 type Play = Pick<Ball,"matchId"|"seq"|"isWicket"|"extraType"|"totalRuns">;
@@ -55,7 +56,13 @@ async function persist(event:Commentary) {
     where:{matchId,seq,commentarySource:"PENDING"},
     data:{commentary:text,commentarySource:source==="ai"?"AI":"FALLBACK"},
   });
-  if (saved.count===1) for (const notify of listeners) notify(event);
+  if (saved.count===1) for (const notify of listeners) {
+    try { notify(event); } catch (error) {
+      diagnostic("Commentary notification failed after commit", {
+        stage: "commentary.notify", matchId, seq, ...safeError(error),
+      });
+    }
+  }
 }
 
 // The database remains the durable queue. Scan only recent live rows, never
@@ -66,6 +73,8 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
   const pending = new Set<string>();
   const completed = new Set<string>();
   const unsaved = new Map<string,Commentary>();
+  let persistenceFailures = 0;
+  let recoveryFailures = 0;
   // An overload or failed write leaves its row pending. Remember the earliest
   // affected sequence until a sweep catches up, even beyond the startup window.
   const missed = new Map<string,number>();
@@ -85,11 +94,28 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
         // another inference when a transient database failure interrupts it.
         unsaved.set(key,event);
         if (unsaved.size>64) unsaved.delete(unsaved.keys().next().value!);
-        await persist(event);
+        const start = performance.now();
+        try {
+          await persist(event);
+          persistenceFailures = 0;
+        } catch (error) {
+          defer(ball);
+          persistenceFailures++;
+          diagnostic("Commentary persistence unavailable", {
+            stage: "commentary.ball_update", matchId: ball.matchId, seq: ball.seq,
+            durationMs: Math.round(performance.now() - start), consecutiveFailures: persistenceFailures, ...safeError(error),
+          });
+          return;
+        }
         unsaved.delete(key);
         completed.add(key);
         if (completed.size>256) completed.delete(completed.values().next().value!);
-      }).catch(()=>{defer(ball);console.warn("Commentary persistence unavailable");}).finally(()=>{
+      }).catch((error: unknown)=>{
+        defer(ball);
+        diagnostic("Commentary processing failed", {
+          stage: "commentary.prepare", matchId: ball.matchId, seq: ball.seq, ...safeError(error),
+        });
+      }).finally(()=>{
         pending.delete(key);
         jobs.delete(job);
         pump();
@@ -109,10 +135,17 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
     if (!onlyMatch || onlyMatch===matchId) queueMicrotask(()=>enqueue({...ball,matchId}));
   });
   async function recover() {
+    const start = performance.now();
+    let stage = "commentary.recovery_match_read";
+    let matchId = onlyMatch;
+    let seq: number | undefined;
     try {
       const matches = await prisma.match.findMany({where:{id:onlyMatch},select:{id:true,lastSeq:true}});
       for (const m of matches) {
-        if (stop.signal.aborted || queue.length>=16) break;
+        if (stop.signal.aborted || queue.length>=16) return;
+        matchId = m.id;
+        seq = m.lastSeq;
+        stage = "commentary.recovery_ball_read";
         const since = missed.get(m.id);
         const recent = await prisma.ball.findMany({
           where:{matchId:m.id,seq:{gt:since===undefined ? Math.max(0,m.lastSeq-32) : since-1, lte:m.lastSeq},commentarySource:"PENDING"},
@@ -122,7 +155,17 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
         if (since!==undefined && recent.length && missed.get(m.id)===since) missed.set(m.id,recent[0]!.seq);
         for (const row of recent) enqueue(row);
       }
-    } catch { console.warn("Commentary recovery unavailable"); }
+      if (!stop.signal.aborted) {
+        commentaryRecovered();
+        recoveryFailures = 0;
+      }
+    } catch (error) {
+      recoveryFailures++;
+      diagnostic("Commentary recovery unavailable", {
+        stage, matchId, seq, durationMs: Math.round(performance.now() - start),
+        consecutiveFailures: recoveryFailures, ...safeError(error),
+      });
+    }
   }
   let recovering:Promise<void>|undefined;
   function sweep() {
