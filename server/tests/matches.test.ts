@@ -11,12 +11,12 @@ import { env } from "../src/config/env.js";
 import { mockAccounting } from "./quota-fixture.js";
 
 const mock = vi.hoisted(() => ({
-  transaction: vi.fn(), findMatch: vi.fn(), findBalls: vi.fn(), findUser: vi.fn(), updateBalls: vi.fn(),
+  transaction: vi.fn(), findMatch: vi.fn(), findBalls: vi.fn(), findUniqueOrThrow: vi.fn(), findUser: vi.fn(), updateBalls: vi.fn(),
 }));
 vi.mock("../src/db/prisma.js", () => ({
   prisma: {
     $transaction: mock.transaction, user: { findUnique: mock.findUser },
-    match: { findUnique: mock.findMatch }, ball: { findMany: mock.findBalls, updateMany: mock.updateBalls },
+    match: { findUnique: mock.findMatch }, ball: { findMany: mock.findBalls, findUniqueOrThrow: mock.findUniqueOrThrow, updateMany: mock.updateBalls },
   },
 }));
 const app = createApp();
@@ -167,8 +167,14 @@ it("recovers from failed commit and ambiguous completion without publishing or a
   let persisted = { ...match, updatedAt: new Date(Date.now() - 3000) };
   const published: number[] = [];
   const committed: number[] = [];
-  const saved = new Map<number, object>();
+  const saved = new Map<number, { seq: number }>();
   let attempts = 0;
+  mock.findUniqueOrThrow.mockResolvedValue({ cycle: 1 });
+  mock.findBalls.mockImplementation(async (args?: { where?: { seq?: { gt?: number; lte?: number } } }) =>
+    [...saved.values()].filter((b) =>
+      b.seq > (args?.where?.seq?.gt ?? 0) && b.seq <= (args?.where?.seq?.lte ?? Infinity),
+    ),
+  );
   const off = onDelivery(({ seq }) => published.push(seq));
   mock.transaction.mockImplementation(async fn => {
     const attempt = ++attempts;
@@ -211,9 +217,9 @@ it("recovers from failed commit and ambiguous completion without publishing or a
     expect(runtimeStatus(performance.now() + 3001).fresh).toBe(false);
     await vi.advanceTimersByTimeAsync(5500);
     expect(committed).toEqual([1, 2, 3]);
-    expect(published).toEqual([1, 3]);
+    expect(published).toEqual([1, 2, 3]);
     expect(runtimeStatus()).toMatchObject({ fresh: true, lastPublishedSeq: 3, consecutiveFailures: 0 });
-    expect(warn).toHaveBeenCalledWith("Demo publication gap exceeded deadline", expect.objectContaining({ seq: 3 }));
+    expect(warn).toHaveBeenCalledWith("Demo publication gap exceeded deadline", expect.objectContaining({ seq: 2 }));
   } finally { await stop(); off(); }
   expect(runtimeStatus().fresh).toBe(false);
 });

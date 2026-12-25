@@ -9,6 +9,7 @@ import { askRouter } from "./ai/ask.js";
 import { createProvider, type AiProvider } from "./ai/provider.js";
 import { chatRouter } from "./modules/chat/router.js";
 import { createReadiness } from "./runtime/readiness.js";
+import { diagnostic, safeError } from "./runtime/monitor.js";
 
 export function createApp(provider:AiProvider = createProvider(), ready = createReadiness()) {
   const app = express();
@@ -56,13 +57,18 @@ export function createApp(provider:AiProvider = createProvider(), ready = create
   });
 
   // Consistent error handler
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     if ("status" in err && (err.status === 400 || err.status === 413 || err.status === 415)) {
       res.status(err.status).json({ error: "Invalid request body." });
       return;
     }
     if (env.NODE_ENV !== "test") {
-      console.error("Unhandled server error");
+      diagnostic("Unhandled server error", {
+        stage: "http.unhandled",
+        method: req.method,
+        path: /^[\w/-]{1,128}$/.test(req.path) ? req.path : undefined,
+        ...safeError(err),
+      });
     }
     res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
   });

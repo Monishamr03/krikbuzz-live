@@ -37,7 +37,7 @@ const recentSchema = z.array(z.object({
 }));
 type State = { recent: unknown; cooldownUntil: Date | null; now: Date };
 // Bound pool acquisition separately from the lock, remote statements and commit.
-const txOptions = { maxWait: 1000, timeout: 4000 };
+const txOptions = { maxWait: 2000, timeout: 4000 };
 const failureBackoffMs = 10_000;
 const exhaustionCacheMs = 15_000;
 
@@ -124,26 +124,36 @@ export function createQuota(db = prisma): QuotaAccounting {
     },
     async finish({ provider, task, day, estimate }, outcome) {
       const { cooldownUntil, failure, rateLimited, allow, usage } = outcome;
+      const dayData = {
+        ...(failure ? { failures: { increment: 1 } } : {}),
+        ...(rateLimited ? { exhausted: { increment: 1 } } : {}),
+        ...(allow === true ? { approvals: { increment: 1 } } : {}),
+        ...(allow === false ? { rejections: { increment: 1 } } : {}),
+        ...(usage ? {
+          reportedCalls: { increment: 1 }, reportedInput: { increment: usage.input },
+          reportedOutput: { increment: usage.output },
+          estimatedUsage: { increment: (usage.cost ?? usage.input + usage.output) - estimate },
+        } : {}),
+      };
       try {
-        await db.$transaction(async tx => {
-          // Serialize reconciliation with new reservations, including upward adjustments.
-          await tx.$executeRaw`UPDATE "AiQuotaState"
-            SET "cooldownUntil" = GREATEST("cooldownUntil", ${cooldownUntil ?? null}::timestamp) WHERE provider = ${provider}`;
-          await tx.aiQuotaDay.update({
+        if (!cooldownUntil) {
+          // Single-statement update avoids an interactive transaction and AiQuotaState
+          // lock contention on every normal (non-cooldown) completion.
+          await db.aiQuotaDay.update({
             where: { provider_task_day: { provider, task, day } },
-            data: {
-              ...(failure ? { failures: { increment: 1 } } : {}),
-              ...(rateLimited ? { exhausted: { increment: 1 } } : {}),
-              ...(allow === true ? { approvals: { increment: 1 } } : {}),
-              ...(allow === false ? { rejections: { increment: 1 } } : {}),
-              ...(usage ? {
-                reportedCalls: { increment: 1 }, reportedInput: { increment: usage.input },
-                reportedOutput: { increment: usage.output },
-                estimatedUsage: { increment: (usage.cost ?? usage.input + usage.output) - estimate },
-              } : {}),
-            },
+            data: dayData,
           });
-        }, txOptions);
+        } else {
+          await db.$transaction(async tx => {
+            // Serialize reconciliation with new reservations when persisting a cooldown.
+            await tx.$executeRaw`UPDATE "AiQuotaState"
+              SET "cooldownUntil" = GREATEST("cooldownUntil", ${cooldownUntil}::timestamp) WHERE provider = ${provider}`;
+            await tx.aiQuotaDay.update({
+              where: { provider_task_day: { provider, task, day } },
+              data: dayData,
+            });
+          }, txOptions);
+        }
         exhausted.delete(provider + ":" + task);
       } catch (error) {
         // Respect a known upstream cooldown even if its persistence is uncertain.

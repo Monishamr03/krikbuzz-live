@@ -50,10 +50,13 @@ export function quotaFixture(now: () => number) {
   };
   // Model PostgreSQL row-lock serialization while exercising the production quota decisions.
   let tail = Promise.resolve();
-  const db = { $transaction<T>(fn: (connection: typeof tx) => Promise<T>) {
-    const next = tail.then(() => fn(tx));
-    tail = next.then(() => {}, () => {});
-    return next;
-  } };
+  const db = {
+    aiQuotaDay: tx.aiQuotaDay,
+    $transaction<T>(fn: (connection: typeof tx) => Promise<T>) {
+      const next = tail.then(() => fn(tx));
+      tail = next.then(() => {}, () => {});
+      return next;
+    },
+  };
   return { open: () => createQuota(db as unknown as Parameters<typeof createQuota>[0]), days };
 }

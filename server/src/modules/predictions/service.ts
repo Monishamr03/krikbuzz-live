@@ -82,13 +82,18 @@ export async function standings(tx: Prisma.TransactionClient, id: string) {
   }));
 }
 
-export async function settle(tx: Prisma.TransactionClient, ball: Ball) {
+export async function settle(tx: Prisma.TransactionClient, ball: Ball, precomputedRuns?: number) {
   if (!ball.isLegal || ball.legalBallInOver !== 6) return;
   const { matchId, cycle, innings, over, seq } = ball;
-  const { _sum } = await tx.ball.aggregate({
-    where: { matchId, cycle, innings, over }, _sum: { totalRuns: true },
-  });
-  const actualRuns = _sum.totalRuns;
+  let actualRuns: number | null;
+  if (precomputedRuns !== undefined) {
+    actualRuns = precomputedRuns;
+  } else {
+    const { _sum } = await tx.ball.aggregate({
+      where: { matchId, cycle, innings, over }, _sum: { totalRuns: true },
+    });
+    actualRuns = _sum.totalRuns;
+  }
   if (actualRuns === null) throw new Error("Missing over");
   const actualBucket = actualRuns <= 5 ? "0-5" : actualRuns <= 10 ? "6-10" : "11+";
   // One conditional write for all fans. A retry sees no remaining OPEN rows.

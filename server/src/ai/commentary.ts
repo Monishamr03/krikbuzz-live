@@ -1,7 +1,7 @@
 import type { Ball } from "@prisma/client";
 import { prisma } from "../db/prisma.js";
 import { onDelivery } from "../modules/matches/service.js";
-import { commentaryRecovered, diagnostic, safeError } from "../runtime/monitor.js";
+import { commentaryRecovered, diagnostic, isLiveDegraded, msUntilNextTick, safeError } from "../runtime/monitor.js";
 import type { Generate } from "./provider.js";
 
 type Play = Pick<Ball,"matchId"|"seq"|"isWicket"|"extraType"|"totalRuns">;
@@ -81,7 +81,7 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
   const completed = new Set<string>();
   const unsaved = new Map<string,Commentary>();
   const jobs = new Set<Promise<void>>();
-  let favorBacklog = false;
+  let consecutiveLive = 0;
   let persistenceFailures = 0;
   let recoveryFailures = 0;
 
@@ -129,10 +129,35 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
     }
   }
 
+  let deferTimer: NodeJS.Timeout | undefined;
+  function schedulePump(ms: number) {
+    if (stop.signal.aborted || deferTimer) return;
+    deferTimer = setTimeout(() => {
+      deferTimer = undefined;
+      pump();
+    }, ms);
+    deferTimer.unref();
+  }
+
   function pump() {
-    while (!stop.signal.aborted && jobs.size < 2 && (live.length || backlog.length)) {
-      const ball = (favorBacklog ? backlog.shift() ?? live.shift() : live.shift() ?? backlog.shift())!;
-      favorBacklog = !favorBacklog;
+    while (!stop.signal.aborted && (live.length || backlog.length)) {
+      const tickGap = msUntilNextTick();
+      const nearTick = tickGap < 450;
+      // Cap background-only backlog recovery to 1 DB worker, and yield
+      // background/extra workers right before an upcoming simulator tick.
+      const limit = nearTick ? (live.length > 0 ? 1 : 0) : (live.length > 0 ? 2 : 1);
+      if (jobs.size >= limit) {
+        if (nearTick && (live.length || backlog.length)) schedulePump(tickGap + 150);
+        return;
+      }
+      const yieldToBacklog = backlog.length > 0 && !isLiveDegraded() && !nearTick && consecutiveLive >= 4;
+      const fromBacklog = yieldToBacklog || !live.length;
+      if (fromBacklog && nearTick) {
+        schedulePump(tickGap + 150);
+        return;
+      }
+      const ball = (fromBacklog ? backlog.shift() : live.shift())!;
+      consecutiveLive = fromBacklog ? 0 : consecutiveLive + 1;
       const key = ball.matchId + ":" + ball.seq;
       const job = process(ball, key).finally(() => {
         pending.delete(key);
@@ -158,7 +183,7 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
   });
 
   async function recover() {
-    if (backlog.length) return;
+    if (backlog.length || isLiveDegraded() || msUntilNextTick() < 450) return;
     const start = performance.now();
     try {
       const query = {
@@ -199,6 +224,7 @@ export function startCommentary(generate?:Generate, onlyMatch?:string) {
   return async () => {
     off();
     clearInterval(timer);
+    clearTimeout(deferTimer);
     stop.abort();
     await Promise.all([recovering, ...jobs]);
   };

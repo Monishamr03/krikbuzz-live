@@ -1,5 +1,5 @@
 import { env } from "../../config/env.js";
-import { safeError, simulatorFailed, simulatorSkipped, simulatorStarted, simulatorStopped, simulatorSucceeded } from "../../runtime/monitor.js";
+import { safeError, simulatorFailed, simulatorScheduled, simulatorSkipped, simulatorStarted, simulatorStopped, simulatorSucceeded } from "../../runtime/monitor.js";
 import { DeliveryFailure, recordDelivery } from "./service.js";
 
 let active: (() => Promise<void>) | undefined;
@@ -32,8 +32,11 @@ export function startSimulator(write = recordDelivery) {
       });
       delay = 500;
     }
-    if (!stopped) timer = setTimeout(() => { current = tick(); },
-      Math.max(50, delay - (performance.now() - start)));
+    if (!stopped) {
+      const waitMs = Math.max(50, delay - (performance.now() - start));
+      simulatorScheduled(performance.now() + waitMs);
+      timer = setTimeout(() => { current = tick(); }, waitMs);
+    }
   }
   let current = tick();
   active = async () => {

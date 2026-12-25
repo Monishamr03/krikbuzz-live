@@ -60,7 +60,7 @@ it("does not retry an ambiguous transaction failure and backs off admission", as
     const reserve = () => quota.reserve("cloudflare", "commentary", 1, { perMinute: 10 });
     await expect(reserve()).rejects.toBe(failure);
     await expect(reserve()).rejects.toThrow("AI unavailable");
-    expect(transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { maxWait: 1000, timeout: 4000 });
+    expect(transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { maxWait: 2000, timeout: 4000 });
     await expect(quota.reserve("groq", "moderation", 1, { perMinute: 10 })).rejects.toBe(failure);
     vi.advanceTimersByTime(10_000);
     await expect(reserve()).rejects.toBe(failure);
