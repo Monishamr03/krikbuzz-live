@@ -227,6 +227,15 @@ Audited `main` at `6d30023` against M1–M7, bonuses 10A–10E, security, DB hyg
   - Confirmed `9/11` call errors were `AI quota unavailable` (40 RPM pressure at `2,000 ms` = `30` live + `8` recovery = `38` req/min). Keep **`DEMO_TICK_MS=2400`** in production (`33` req/min, `~3,763` neurons/day).
   - Confirmed all `4/4` new-delivery fallbacks were legal dot balls where Granite returned `"No Score"`, rejected by `validCall()`. Fixed in `e338dc1` (`fix: accept grounded no-score commentary for dot balls`) with regression tests in `server/tests/ai.test.ts`.
 
+## Phase 15 | 2026-12-26 | Final Submission Backup, Manual Verification & Recovery Docs
+
+- Recorded genuine user-reported manual production verification:
+  - Windows wicket push notification received successfully.
+  - Production Vercel PWA loaded offline with cached scoreboard, dark stadium styling, and timestamp, then recovered live scoring and WebSocket connectivity upon restoring internet.
+  - Physical microphone Voice Ask input: user spoke `"What is score?"` and received grounded AI answer `"The score is 11/1."`
+- Documented current hosting allowance & risk: Railway `$4.98` trial credits remaining (`30` days displayed); Neon `4.55 / 100` CU-hours consumed and `45.64 MB` / `1 GB` storage used; continuous hosting through January 31, 2027 is not yet guaranteed.
+- Created local backups outside Git (`C:\Users\mona\krikbuzz-live-backups\2026-12-26\`) and added `docs/RECOVERY_GUIDE.md`.
+
 ## Phase 14 | 2026-12-26 | Final Quota Ceiling, Replay Timestamp Fix & Master Verification
 
 - **Per-task AI concurrency fix (`f9fd8dc`)**: Replaced single shared `active` counter in `server/src/ai/generation.ts` with `{ commentary: 0, ask: 0, summary: 0 }` so continuous live commentary never starves innings summaries (`maxActive = 1`). Verified **`5/5` (`100%`)** naturally completed innings (Cycles `398–400`) produced genuine Cloudflare **`AI`** summaries with `3` accurate highlights (`0/115` `> 3,000 ms` ball gaps, `115/117` genuine commentary, Ask `200` `"ai"`, Analytics UI `AI SUMMARY` badge confirmed).

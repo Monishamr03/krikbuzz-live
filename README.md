@@ -183,8 +183,10 @@ Full schemas are documented in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
   - Live `#analytics` view verified rendering **`AI SUMMARY`** badge with `0` console errors or overflow.
 - **Authenticated production feature check** (`evaluator@krikbuzz-demo.invalid`): signup role-escalation blocked (`FAN`), login/`me` `200`, unauth `401`, prediction locking `409`, valid prediction `201` → settled (`+3` pts adjacent hit on leaderboard), duplicate `409`, normal chat `201`, abusive chat `422` (not persisted/broadcast), grounded Ask `200` (`"ai"`), unsupported Ask refused (`200`), Cycle `330` Innings `1` summary (`3` highlights, honest `"fallback"`).
 - **Upstash TLS Redis Singapore 2-instance verification** (`25 s`, `2` processes, `50` WS clients, AI disabled): `550/550` ball receipts, `0` missing/duplicate/unordered; synthetic 5-event propagation `110–131 ms`; real Neon replay verified.
-- **Live FCM Web Push acceptance**: 3 genuine wicket deliveries accepted with `HTTP 201` (`656–753 ms`).
-- **Manual PWA offline & Windows installation verification**: Styled offline reload confirmed locally on production build (`Cycle 254 #12035`) with auto-reconnect into `Cycle 255` (`WS 101`); Windows web app installation manually verified; live Vercel manifest/SW/assets verified `HTTP 200`.
+- **Manual end-to-end hardware & OS verification (completed on production)**:
+  - **Windows wicket push notification**: Received successfully on desktop.
+  - **Production PWA offline reload**: Loaded offline with cached scoreboard, full dark stadium styling, and last synchronized timestamp; live scoring and WebSocket connectivity recovered automatically after restoring internet.
+  - **Voice Ask (physical microphone)**: User spoke *"What is score?"* and received the grounded AI answer *"The score is 11/1."*
 
 ---
 
@@ -193,7 +195,7 @@ Full schemas are documented in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
 - **Continuous AI commentary coverage**: Not demonstrated for 24/7 genuine AI output across every ball; free-tier quotas and transient provider errors fall back honestly to deterministic templates.
 - **Production simulator cadence**: Guaranteed sub-3-second publication depends on co-locating the backend in Singapore with Neon Singapore (cross-region local runs from India experienced occasional RTT spikes).
 - **Public WebSocket receipt latency**: Measured client receipt over public `wss://` was not clock-synchronized end-to-end; loopback tests measured `<= 6 ms` max receipt latency.
-- **Push desktop display**: FCM `HTTP 201` acceptance is verified; actual OS desktop banner display and notification-click navigation remain unverified manually.
+- **Push desktop display**: FCM `HTTP 201` acceptance and Windows desktop wicket notification receipt are verified manually; click navigation across all browsers/OS variants remains unverified.
 - **Multi-instance Redis**: Single-writer topology with **no automatic leader election** and **per-process rate limiting** (no distributed rate limiter). Upstash free tier (`500k` commands/month) is sufficient for testing, not continuous 24/7 `2400 ms` publishing.
 - **Summary reconciliation**: Missing-job startup reconciliation checks only the current and immediately preceding cycle.
 - **Voice Ask**: Relies on browser vendor speech services and may misrecognize cricket terminology.
@@ -206,7 +208,10 @@ Full schemas are documented in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
 - **Frontend (Vercel Hobby)**: [https://krikbuzz-live-dun-chi.vercel.app](https://krikbuzz-live-dun-chi.vercel.app) (`framework: vite`, `installCommand: npm ci`, `buildCommand: npm run build --workspace=client`, `outputDirectory: client/dist`, `VITE_API_URL=https://krikbuzz-backend-production.up.railway.app`)
 - **Backend (Railway Singapore)**: `https://krikbuzz-backend-production.up.railway.app` (single replica, `asia-southeast1-eqsg3a`, `ENABLE_SIMULATOR=true`, `REDIS_URL` unset, `NODE_ENV=production`, `CORS_ORIGIN=https://krikbuzz-live-dun-chi.vercel.app`)
 - **Database**: Neon PostgreSQL (`ap-southeast-1`)
-- **Hosting risk**: Railway runs on trial credits; monitor credit usage so the backend remains online through competition judging.
+- **Hosting usage & continuity risk**:
+  - **Railway**: `$4.98` trial credits remaining (`30` days displayed).
+  - **Neon**: `4.55 / 100` CU-hours consumed, `45.64 MB` database storage used (`1 GB` storage allowance).
+  - **Continuous hosting through January 31, 2027 is not yet guaranteed**; monitor Railway trial credits and Neon CU-hours before judging. See [docs/RECOVERY_GUIDE.md](docs/RECOVERY_GUIDE.md) for backup restoration and rollback procedures.
 
 ---
 
