@@ -24,7 +24,7 @@ export function neurons(input:number, output:number) {
 }
 
 export function generation(config: Env = env, transport = fetch, ceiling = 8500, accounting: QuotaAccounting = quota) {
-  let active = 0;
+  const active = { commentary: 0, ask: 0, summary: 0 };
   const askBudget = Math.min(1000, ceiling / 2);
   const summaryBudget = 500;
   const generate: Generate = async (task, prompt, signal) => {
@@ -37,13 +37,13 @@ export function generation(config: Env = env, transport = fetch, ceiling = 8500,
     const maxPrompt = summary ? 1400 : 600;
     const maxActive = summary ? 1 : ask ? 4 : 5;
     if (provider === "disabled" || !key || !model || (cf && !config.CLOUDFLARE_ACCOUNT_ID)
-        || active >= maxActive || prompt.length > maxPrompt || signal.aborted) throw Error("AI unavailable");
+        || active[task] >= maxActive || prompt.length > maxPrompt || signal.aborted) throw Error("AI unavailable");
 
     const max = summary ? 300 : ask ? 96 : 12;
     const timeoutMs = summary ? 10000 : 4500;
     const inputEstimate = Buffer.byteLength(prompt) + 64;
     const estimate = cf ? neurons(inputEstimate, max) : inputEstimate + max;
-    active++;
+    active[task]++;
     try {
       const reservation = await accounting.reserve(provider, task, estimate, {
         perMinute: summary ? 10 : ask ? 20 : 40,
@@ -94,7 +94,7 @@ export function generation(config: Env = env, transport = fetch, ceiling = 8500,
         diagnostic("AI quota reservation unavailable", { stage: "ai.generation_reservation", ...safeError(error) });
       }
       throw error;
-    } finally { active--; }
+    } finally { active[task]--; }
   };
   return { generate };
 }

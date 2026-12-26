@@ -216,3 +216,49 @@ it("uses the updated 300-token output ceiling when reserving Cloudflare summary 
   expect(estimate).toBeCloseTo(neurons(164, 300), 6);
   expect(limits).toEqual({ perMinute: 10, perDay: 100, dailyUsage: 500 });
 });
+
+it("does not let in-flight commentary starve summary concurrency while still capping summary at 1", async () => {
+  let releaseCommentary!: () => void;
+  let releaseSummary!: () => void;
+  const commentaryGate = new Promise<void>(r => { releaseCommentary = r; });
+  const summaryGate = new Promise<void>(r => { releaseSummary = r; });
+  const transport = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = String(init?.body ?? "");
+    if (body.includes("commentary-prompt")) await commentaryGate;
+    else await summaryGate;
+    return new Response(JSON.stringify({
+      success: true,
+      result: {
+        choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+        usage: { prompt_tokens: 10, completion_tokens: 2 },
+      },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  const accounting = {
+    reserve: vi.fn().mockResolvedValue({ provider: "cloudflare" as const, task: "summary" as const, day: "2026-12-26", estimate: 1 }),
+    finish: vi.fn().mockResolvedValue(undefined),
+  };
+  const ai = generation({
+    ...env,
+    COMMENTARY_PROVIDER: "cloudflare",
+    SUMMARY_PROVIDER: "cloudflare",
+    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    CLOUDFLARE_API_TOKEN: "mock-token",
+    CLOUDFLARE_MODEL: "@cf/ibm-granite/granite-4.0-h-micro",
+  }, transport as typeof fetch, 8500, accounting);
+
+  const cPromise = ai.generate("commentary", "commentary-prompt", AbortSignal.timeout(2000));
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(1));
+
+  // Summary must proceed even while commentary is active.
+  const s1Promise = ai.generate("summary", "summary-prompt", AbortSignal.timeout(2000));
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
+
+  // A second concurrent summary must still be rejected by maxActive = 1.
+  await expect(ai.generate("summary", "summary-prompt-2", AbortSignal.timeout(2000))).rejects.toThrow("AI unavailable");
+
+  releaseCommentary();
+  releaseSummary();
+  expect(await cPromise).toBe("ok");
+  expect(await s1Promise).toBe("ok");
+});
