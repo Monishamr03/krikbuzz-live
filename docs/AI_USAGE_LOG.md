@@ -227,6 +227,14 @@ Audited `main` at `6d30023` against M1–M7, bonuses 10A–10E, security, DB hyg
   - Confirmed `9/11` call errors were `AI quota unavailable` (40 RPM pressure at `2,000 ms` = `30` live + `8` recovery = `38` req/min). Keep **`DEMO_TICK_MS=2400`** in production (`33` req/min, `~3,763` neurons/day).
   - Confirmed all `4/4` new-delivery fallbacks were legal dot balls where Granite returned `"No Score"`, rejected by `validCall()`. Fixed in `e338dc1` (`fix: accept grounded no-score commentary for dot balls`) with regression tests in `server/tests/ai.test.ts`.
 
+## Phase 16 | 2026-12-26 | Zero-Data-Loss Duplicate Index Optimization
+
+- Verified exact redundancy via `pg_get_indexdef` and `EXPLAIN`: `Ball_matchId_seq_idx` (`1,240 KB`, `0` scans) == `Ball_matchId_seq_key` (`872 KB`, unique, valid); `InningsSummary_matchId_cycle_innings_idx` (`32 KB`) == `InningsSummary_matchId_cycle_innings_key` (`32 KB`, unique, valid).
+- Validated migration `20261226020000_drop_redundant_indexes` and exact rollback SQL against an isolated empty Supabase PostgreSQL `17.12` instance (`aws-1-eu-west-1.pooler.supabase.com`) using synthetic fixtures only (`11 → 9 → 11` indexes, `P2002` enforced, zero data loss).
+- Applied to production Neon with `SET LOCAL lock_timeout = '2s'` after verifying the local backup manifest (`C:\Users\mona\krikbuzz-live-backups\2026-12-26\db\backup-manifest.json`). All `5` migrations up to date; zero records deleted; `DEMO_TICK_MS=2000` unchanged.
+- Post-migration 2-minute live monitor (`seq 23469..23537`): `69/69` live balls (`0` gaps, `0` errors), server `publishedAtMs` gaps `min 1,985 / avg 2,000 / max 2,015 ms` (`0/68 > 3,000 ms`), `9/9` readiness, `69/69` (`100%`) genuine AI commentary, `3/3` genuine AI innings summaries (`3` highlights each), replay `[23466, 23467, 23468]`, leaderboard `200` (`3` entries).
+- Documented remaining hosting constraint: Neon free compute (`100 CU-hours/month` ≈ `16.7` days at `0.25 CU` continuous) and Railway trial credits (`$4.98`, `30` days displayed) are unaffected by index optimization; continuous hosting through Jan 31, 2027 is not guaranteed.
+
 ## Phase 15 | 2026-12-26 | Final Submission Backup, Manual Verification & Recovery Docs
 
 - Recorded genuine user-reported manual production verification:

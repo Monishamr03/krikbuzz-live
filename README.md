@@ -208,6 +208,10 @@ Full schemas are documented in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
 - **Frontend (Vercel Hobby)**: [https://krikbuzz-live-dun-chi.vercel.app](https://krikbuzz-live-dun-chi.vercel.app) (`framework: vite`, `installCommand: npm ci`, `buildCommand: npm run build --workspace=client`, `outputDirectory: client/dist`, `VITE_API_URL=https://krikbuzz-backend-production.up.railway.app`)
 - **Backend (Railway Singapore)**: `https://krikbuzz-backend-production.up.railway.app` (single replica, `asia-southeast1-eqsg3a`, `ENABLE_SIMULATOR=true`, `REDIS_URL` unset, `NODE_ENV=production`, `CORS_ORIGIN=https://krikbuzz-live-dun-chi.vercel.app`)
 - **Database**: Neon PostgreSQL (`ap-southeast-1`)
+- **Zero-data-loss duplicate-index optimization (`20261226020000_drop_redundant_indexes`)**:
+  - Dropped proven duplicate non-unique indexes `Ball_matchId_seq_idx` (`1,240 KB`, `0` scans) and `InningsSummary_matchId_cycle_innings_idx` (`32 KB`), retaining valid unique indexes `Ball_matchId_seq_key` and `InningsSummary_matchId_cycle_innings_key`.
+  - Validated first on isolated Supabase PostgreSQL (`17.12`, synthetic fixtures + rollback test) before applying to production Neon with `SET LOCAL lock_timeout = '2s'`.
+  - Post-migration 2-minute live monitor (`seq 23469..23537`): `69/69` live balls (`0` gaps, `0` errors), server `publishedAtMs` gaps `min 1,985 / avg 2,000 / max 2,015 ms` (`0/68 > 3,000 ms`), `9/9` readiness, `69/69` (`100%`) genuine AI commentary, `3/3` genuine AI summaries (`3` highlights each), replay `[23466, 23467, 23468]`, leaderboard `200` (`3` entries).
 - **Hosting usage & continuity risk**:
   - **Railway**: `$4.98` trial credits remaining (`30` days displayed).
   - **Neon**: `4.55 / 100` CU-hours consumed, `45.64 MB` database storage used (`1 GB` storage allowance).

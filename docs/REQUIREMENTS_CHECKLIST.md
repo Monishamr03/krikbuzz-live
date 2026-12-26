@@ -107,7 +107,7 @@ Phase 7B has bounded real-provider checks, automated grounding checks and contro
 - [x] `ARCHITECTURE.md` (Mermaid diagrams, concurrency, recovery, security, PWA, 100k scaling roadmap)
 - [x] `server/.env.example` & `client/.env.example` (no real secrets)
 - [x] Strict TypeScript passes (`tsc --noEmit`) for server & client
-- [x] Production frontend deployed on Vercel (`https://krikbuzz-live-dun-chi.vercel.app`) + persistent Node.js backend on Railway Singapore (`https://krikbuzz-backend-production.up.railway.app`) + managed Neon PostgreSQL (`ap-southeast-1`)
+- [x] Production frontend deployed on Vercel (`https://krikbuzz-live-dun-chi.vercel.app`) + persistent Node.js backend on Railway Singapore (`https://krikbuzz-backend-production.up.railway.app`) + managed Neon PostgreSQL (`ap-southeast-1`, 5 migrations applied incl. `20261226020000_drop_redundant_indexes`; continuous hosting through Jan 31, 2027 is not guaranteed due to Railway trial credits and Neon CU-hours)
 
 ## Optional Features (Only After M1–M7 Are Verified)
 - [x] Redis pub/sub across two WebSocket instances (Phase 10B: official `redis` TLS Pub/Sub adapter, separate pub/sub clients, single-writer `ENABLE_SIMULATOR` guard with `409 READ_ONLY_REPLICA`, loop prevention, dedupe, `onReconnect` Postgres replay, truthful `/api/ready` Redis check, verified against real Upstash TLS Redis Singapore)

@@ -35,8 +35,8 @@ flowchart LR
 **Why this stack was chosen**:
 - **React + Vite + TypeScript**: Fast strict-typed builds, clean component boundaries, and straightforward PWA asset precaching.
 - **Node.js + Express 5 + native `ws`**: Matches the competition's native WebSocket contract with minimal overhead and zero Socket.io lock-in.
-- **PostgreSQL + Prisma 6.19.3**: ACID transactions, `SELECT ... FOR UPDATE` row locking, and unique constraints guarantee zero duplicate sequences or double-scored predictions.
-- **Neon Singapore (`ap-southeast-1`)**: Serverless Postgres with PgBouncer pooling for low-latency co-located cloud deployment.
+- **PostgreSQL + Prisma 6.19.3**: ACID transactions, `SELECT ... FOR UPDATE` row locking, and unique constraints guarantee zero duplicate sequences or double-scored predictions. Redundant duplicate indexes (`Ball_matchId_seq_idx`, `InningsSummary_matchId_cycle_innings_idx`) were removed via `20261226020000_drop_redundant_indexes` while preserving valid unique constraints (`Ball_matchId_seq_key`, `InningsSummary_matchId_cycle_innings_key`).
+- **Neon Singapore (`ap-southeast-1`)**: Serverless Postgres with PgBouncer pooling for low-latency co-located cloud deployment. *Note*: Continuous hosting through January 31, 2027 is not guaranteed by storage optimization alone — Neon free compute (`100 CU-hours/month` at `0.25 CU` continuous = `6.0 CU-hours/day`) and Railway trial credits (`$4.98` remaining, `30` days displayed) remain separate constraints.
 
 ---
 
