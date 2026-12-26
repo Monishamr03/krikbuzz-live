@@ -1,12 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base, type Session } from "./auth";
 import { chase, describe, type Match } from "./cricket";
-import { followDemo, type Snapshot, type Status, type Standing } from "./stream";
+import { followDemo, type InningsSummaryData, type Snapshot, type Status, type Standing } from "./stream";
 import Ask from "./Ask";
 import Chat, { useChat } from "./Chat";
 import Predictions from "./Predictions";
 import Arena, { ballTone, Indicator } from "./Arena";
 import Scorecard from "./Scorecard";
+import InningsSummary from "./InningsSummary";
 import "./match.css";
 
 const endpoint = base + "/api/matches";
@@ -55,6 +56,7 @@ export default function MatchCentre({ view, session, onStatus }: {
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>("Connecting");
   const [sync, setSync] = useState<{ rows?: Standing[] }>({});
+  const [liveSummary, setLiveSummary] = useState<InningsSummaryData>();
   const [retryKey, setRetryKey] = useState(0);
   const chat = useChat(status);
   const lastLiveSeq = useRef<number | undefined>(undefined);
@@ -65,7 +67,7 @@ export default function MatchCentre({ view, session, onStatus }: {
     setHighlightSeq(lastLiveSeq.current === liveSeq ? undefined : liveSeq);
     lastLiveSeq.current = liveSeq;
   }, [view, liveSeq]);
-  useEffect(() => followDemo(setData, value => { setStatus(value); onStatus(value); }, rows => setSync({ rows }), chat.merge), [chat.merge, onStatus, retryKey]);
+  useEffect(() => followDemo(setData, value => { setStatus(value); onStatus(value); }, rows => setSync({ rows }), chat.merge, setLiveSummary), [chat.merge, onStatus, retryKey]);
   if (!data) return <div className="centre initial-state" role={status === "Connecting" ? "status" : "alert"}>
     <p>{status === "Connecting" ? "Loading match centre…"
       : status === "Offline" ? "You are offline. Check your connection to load the live match."
@@ -81,7 +83,10 @@ export default function MatchCentre({ view, session, onStatus }: {
     {!overview && <h1 className="view-heading">{matchViews.find(tab => tab.id === view)?.label}</h1>}
     <div className="view-content">
       <div className="coverage-panel" hidden={!overview && view !== "commentary"}><Timeline balls={balls} freshSeq={highlightSeq}/></div>
-      <div className="analytics-panel" hidden={!overview && view !== "analytics"}><Scorecard balls={balls} match={m} overview={overview}/></div>
+      <div className="analytics-panel" hidden={!overview && view !== "analytics"}>
+        <Scorecard balls={balls} match={m} overview={overview}/>
+        <InningsSummary matchId={m.id} cycle={m.cycle} liveSummary={liveSummary}/>
+      </div>
       <div className="assistant-panel" hidden={!overview && view !== "ask"}><Ask chasing={!!pursuit}/></div>
       {session?.user.role === "ADMIN" && <div className="admin-panel" hidden={!overview}><Controls token={session.token}/></div>}
       <Predictions key={session?.user.id ?? "guest"} match={m} session={session} sync={sync} status={status}

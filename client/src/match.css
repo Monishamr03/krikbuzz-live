@@ -297,3 +297,102 @@ main { background: var(--bg); color: var(--text); }
   @keyframes delivery-impact { 0%, 80% { visibility: visible; opacity: 1; } 100% { visibility: visible; opacity: 0; } }
 }
 @media (prefers-reduced-motion: reduce) { .arena-impact { visibility: visible; } }
+
+/* Phase 10A: Innings Summary (3 Highlight Cards) */
+.innings-summary {
+  margin-top: .75rem;
+  border: 1px solid var(--line, #253342);
+  background: linear-gradient(180deg, rgba(16, 26, 36, .94), rgba(10, 17, 25, .96));
+  border-radius: .65rem;
+  padding: .85rem .95rem;
+}
+.summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .5rem .75rem;
+  margin-bottom: .65rem;
+}
+.summary-head h3 {
+  margin: 0;
+  font-size: .95rem;
+  letter-spacing: .02em;
+}
+.summary-headline {
+  margin: .2rem 0 0;
+  font-size: .82rem;
+  color: var(--muted, #a8b6c6);
+}
+.summary-controls {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.summary-badge {
+  display: inline-block;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  padding: .2rem .5rem;
+  border-radius: 999px;
+  border: 1px solid #354759;
+  color: #d6e2ee;
+  background: rgba(34, 49, 64, .7);
+}
+.summary-badge[data-source="ai"] {
+  border-color: #2f855a;
+  color: #9ae6b4;
+  background: rgba(22, 101, 52, .28);
+}
+.summary-badge[data-source="fallback"] {
+  border-color: #b7791f;
+  color: #fbd38d;
+  background: rgba(146, 64, 14, .28);
+}
+.summary-empty {
+  margin: 0;
+  font-size: .84rem;
+  color: var(--muted, #a8b6c6);
+}
+.summary-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .6rem;
+}
+.summary-card {
+  border: 1px solid #243343;
+  background: rgba(12, 20, 29, .85);
+  border-radius: .5rem;
+  padding: .65rem .7rem;
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+}
+.summary-cat {
+  font-size: .65rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #63b3ed;
+}
+.summary-card[data-category="batting"] .summary-cat { color: #f6ad55; }
+.summary-card[data-category="bowling"] .summary-cat { color: #fc8181; }
+.summary-card[data-category="over"] .summary-cat { color: #68d391; }
+.summary-card strong {
+  font-size: .84rem;
+  line-height: 1.25;
+}
+.summary-card p {
+  margin: 0;
+  font-size: .78rem;
+  line-height: 1.38;
+  color: var(--muted, #b2c0cf);
+}
+@media (max-width: 48rem) {
+  .summary-grid { grid-template-columns: 1fr; }
+}

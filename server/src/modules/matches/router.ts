@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { listMatches, missedBalls, recordDelivery } from "./service.js";
 import { buckets, personal, standings, submit } from "../predictions/service.js";
+import { listSummaries } from "../../ai/summary.js";
 import { prisma } from "../../db/prisma.js";
 
 const matchId = z.string().trim().min(1).max(128).regex(/^[\w-]+$/);
@@ -55,6 +56,20 @@ matches.get("/:id/leaderboard", async (req, res) => {
     return;
   }
   res.json({ matchId: id.data, leaderboard: await standings(prisma, id.data) });
+});
+const summaryQuery = z.strictObject({
+  cycle: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.int().max(2147483647)).optional(),
+});
+matches.get("/:id/summaries", async (req, res) => {
+  const id = matchId.safeParse(req.params.id);
+  const params = summaryQuery.safeParse(req.query);
+  if (!id.success || !params.success) {
+    res.status(400).json({ error: "Invalid match ID or cycle." });
+    return;
+  }
+  const result = await listSummaries(id.data, params.data.cycle);
+  if (!result) res.status(404).json({ error: "Match not found." });
+  else res.json(result);
 });
 matches.get("/", async (_req, res) => {
   res.json({ matches: await listMatches() });

@@ -1,4 +1,5 @@
 import { onCommentary } from "../ai/commentary.js";
+import { onSummary } from "../ai/summary.js";
 import { onChat } from "../modules/chat/router.js";
 import { ipKeyGenerator } from "express-rate-limit";
 import { env } from "../config/env.js";
@@ -103,6 +104,12 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       if (event.seq<=cursor) sendUpdate(data);
       else updates.set(event.seq,data);
       if (updates.size>512) socket.close(1013,"Commentary overflow");
+    }));
+    socket.once("close",onSummary(event=>{
+      if (!open() || event.matchId!==id || replaying) return;
+      const data = JSON.stringify(event);
+      if (socket.bufferedAmount+Buffer.byteLength(data)>maxBytes) socket.close(1013,"Summary backlog");
+      else socket.send(data);
     }));
     function send(event: DeliveryEvent) {
       if (event.seq !== cursor + 1) throw new Error("Sequence gap");

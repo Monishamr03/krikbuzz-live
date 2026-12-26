@@ -3,7 +3,7 @@ import { env, type Env } from "../config/env.js";
 import { cooldown, quota, QuotaExceeded, type QuotaAccounting } from "./quota.js";
 import { diagnostic, safeError } from "../runtime/monitor.js";
 
-export type Generate = (task: "commentary" | "ask", prompt: string, signal: AbortSignal) => Promise<string>;
+export type Generate = (task: "commentary" | "ask" | "summary", prompt: string, signal: AbortSignal) => Promise<string>;
 
 export interface AiProvider {
   generate?: Generate;

@@ -6,7 +6,7 @@ import { diagnostic, safeError } from "../runtime/monitor.js";
 
 const choice = z.object({
   finish_reason: z.literal("stop"),
-  message: z.object({content: z.string().trim().min(1).max(500)}),
+  message: z.object({content: z.string().trim().min(1).max(1200)}),
 });
 const cloud = z.object({
   success: z.literal(true),
@@ -16,7 +16,7 @@ const cloud = z.object({
   }),
 });
 const google = z.object({candidates:z.tuple([z.object({
-  finishReason:z.literal("STOP"), content:z.object({parts:z.tuple([z.object({text:z.string().trim().min(1).max(500)})])}),
+  finishReason:z.literal("STOP"), content:z.object({parts:z.tuple([z.object({text:z.string().trim().min(1).max(1200)})])}),
 })]), usageMetadata: z.object({promptTokenCount:z.int().nonnegative(), candidatesTokenCount:z.int().nonnegative().optional(), thoughtsTokenCount:z.int().nonnegative().optional()}).optional()});
 
 export function neurons(input:number, output:number) {
@@ -26,23 +26,29 @@ export function neurons(input:number, output:number) {
 export function generation(config: Env = env, transport = fetch, ceiling = 8500, accounting: QuotaAccounting = quota) {
   let active = 0;
   const askBudget = Math.min(1000, ceiling / 2);
+  const summaryBudget = 500;
   const generate: Generate = async (task, prompt, signal) => {
     const ask = task === "ask";
-    const provider = ask ? config.ASK_AI_PROVIDER : config.COMMENTARY_PROVIDER;
+    const summary = task === "summary";
+    const provider = summary ? config.SUMMARY_PROVIDER : ask ? config.ASK_AI_PROVIDER : config.COMMENTARY_PROVIDER;
     const cf = provider === "cloudflare";
     const key = cf ? config.CLOUDFLARE_API_TOKEN : config.GEMINI_API_KEY;
     const model = cf ? config.CLOUDFLARE_MODEL : config.GEMINI_MODEL;
+    const maxPrompt = summary ? 1400 : 600;
+    const maxActive = summary ? 1 : ask ? 4 : 5;
     if (provider === "disabled" || !key || !model || (cf && !config.CLOUDFLARE_ACCOUNT_ID)
-        || active >= (ask ? 4 : 5) || prompt.length > 600 || signal.aborted) throw Error("AI unavailable");
+        || active >= maxActive || prompt.length > maxPrompt || signal.aborted) throw Error("AI unavailable");
 
-    const max = ask ? 96 : 12;
+    const max = summary ? 300 : ask ? 96 : 12;
+    const timeoutMs = summary ? 10000 : 4500;
     const inputEstimate = Buffer.byteLength(prompt) + 64;
     const estimate = cf ? neurons(inputEstimate, max) : inputEstimate + max;
     active++;
     try {
       const reservation = await accounting.reserve(provider, task, estimate, {
-        perMinute: ask ? 20 : 40, perDay: ask ? 250 : undefined,
-        dailyUsage: cf ? ask ? askBudget : ceiling - askBudget : undefined,
+        perMinute: summary ? 10 : ask ? 20 : 40,
+        perDay: summary ? 100 : ask ? 250 : undefined,
+        dailyUsage: cf ? (summary ? summaryBudget : ask ? askBudget : ceiling - askBudget) : undefined,
       });
       if (signal.aborted) throw Error("AI unavailable");
       let response: Response | undefined;
@@ -53,7 +59,7 @@ export function generation(config: Env = env, transport = fetch, ceiling = 8500,
           ? "https://api.cloudflare.com/client/v4/accounts/" + config.CLOUDFLARE_ACCOUNT_ID + "/ai/run/" + model
           : "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
         response = await transport(url, {
-          method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
+          method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
           headers: {"Content-Type":"application/json", ...(cf ? {Authorization:"Bearer "+key} : {"x-goog-api-key":key})},
           body: JSON.stringify(cf
             ? {messages:[{role:"user",content:prompt}],max_tokens:max,temperature:0.1}

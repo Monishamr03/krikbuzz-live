@@ -44,6 +44,7 @@ const envSchema = z.object({
   CLOUDFLARE_MODEL: z.literal("@cf/ibm-granite/granite-4.0-h-micro").default("@cf/ibm-granite/granite-4.0-h-micro"),
   COMMENTARY_PROVIDER: z.enum(["disabled","cloudflare"]).default("disabled"),
   ASK_AI_PROVIDER: z.enum(["disabled","cloudflare","gemini"]).default("disabled"),
+  SUMMARY_PROVIDER: z.enum(["disabled","cloudflare","gemini"]).default("disabled"),
   MODERATION_REQUESTS_PER_MINUTE: z.coerce.number().int().min(0).max(60).default(8),
   MODERATION_REQUESTS_PER_DAY: z.coerce.number().int().min(0).max(10000).default(90),
   DEMO_TICK_MS: z.coerce.number().int().min(1000).max(10000).default(2400),

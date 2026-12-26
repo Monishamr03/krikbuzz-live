@@ -8,6 +8,7 @@ import { attachStream } from "./realtime/stream.js";
 import { generation } from "./ai/generation.js";
 import { createProvider } from "./ai/provider.js";
 import { startCommentary } from "./ai/commentary.js";
+import { startSummaries } from "./ai/summary.js";
 import { diagnostic, runtimeStatus, safeError } from "./runtime/monitor.js";
 import { aiHealth } from "./ai/coverage.js";
 
@@ -23,12 +24,14 @@ monitor.unref();
 const server = createServer(createApp({...createProvider(),generate:ai.generate}));
 const closeStream = attachStream(server);
 let stopCommentary: (() => Promise<void>) | undefined;
+let stopSummaries: (() => Promise<void>) | undefined;
 let stop: (() => Promise<void>) | undefined;
 
 server.listen(env.PORT, () => {
   console.log(`Krikbuzz Live server listening on http://localhost:${env.PORT}`);
   if (env.NODE_ENV !== "test") {
     stopCommentary = startCommentary(env.COMMENTARY_PROVIDER==="disabled" ? undefined : ai.generate);
+    stopSummaries = startSummaries(env.SUMMARY_PROVIDER==="disabled" ? undefined : ai.generate);
     stop = startSimulator();
   }
 });
@@ -41,6 +44,7 @@ async function shutdown() {
   const stopped = new Promise<void>(resolve => server.close(() => resolve()));
   await stop?.();
   await stopCommentary?.();
+  await stopSummaries?.();
   await closeStream();
   await stopped;
   await reporting;

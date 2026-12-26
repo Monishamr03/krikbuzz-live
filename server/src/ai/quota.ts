@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "../db/prisma.js";
 
 export type Provider = "cloudflare" | "gemini" | "groq";
-export type Task = "commentary" | "ask" | "moderation";
+export type Task = "commentary" | "ask" | "moderation" | "summary";
 type Limits = { perMinute: number; perDay?: number; dailyUsage?: number };
 type Reservation = { provider: Provider; task: Task; day: string; estimate: number };
 export type Usage = { input: number; output: number; cost?: number };
@@ -33,7 +33,7 @@ export class QuotaExceeded extends Error {
 }
 
 const recentSchema = z.array(z.object({
-  task: z.enum(["commentary", "ask", "moderation"]), at: z.number().int().nonnegative(),
+  task: z.enum(["commentary", "ask", "moderation", "summary"]), at: z.number().int().nonnegative(),
 }));
 type State = { recent: unknown; cooldownUntil: Date | null; now: Date };
 // Bound pool acquisition separately from the lock, remote statements and commit.

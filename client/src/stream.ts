@@ -4,6 +4,22 @@ import type { Match, Ball } from "./cricket";
 export type Message = {
   id: string; matchId: string; userId: string; userName: string; text: string; createdAt: string;
 };
+export type SummaryHighlight = {
+  category: "batting" | "bowling" | "over" | "team" | "boundaries";
+  title: string;
+  detail: string;
+};
+export type InningsSummaryData = {
+  type: "summary";
+  matchId: string;
+  cycle: number;
+  innings: number;
+  source: "pending" | "ai" | "fallback";
+  headline: string;
+  highlights: [SummaryHighlight, SummaryHighlight, SummaryHighlight];
+  asOfSeq: number;
+  updatedAt: string;
+};
 export type Snapshot = { match: Match; balls: Ball[]; liveSeq?: number };
 export type Status = "Connecting" | "Live" | "Reconnecting" | "Offline";
 
@@ -40,7 +56,8 @@ export type Standing = {
   exactHits: number; accuracy: number;
 };
 export function followDemo(update: (data: Snapshot) => void, status: (value: Status) => void,
-  refresh?: (rows?: Standing[]) => void, chat?: (message: Message) => void) {
+  refresh?: (rows?: Standing[]) => void, chat?: (message: Message) => void,
+  summary?: (item: InningsSummaryData) => void) {
   let data: Snapshot | undefined;
   let failures = 0;
   let timer: number | undefined;
@@ -141,6 +158,10 @@ export function followDemo(update: (data: Snapshot) => void, status: (value: Sta
           }
           if (event.type === "commentary") {
             merge(event.seq,event.text,event.source);
+            return;
+          }
+          if (event.type === "summary") {
+            if (Array.isArray(event.highlights) && event.highlights.length === 3) summary?.(event as InningsSummaryData);
             return;
           }
           if (event.type === "chat") {

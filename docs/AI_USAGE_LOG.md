@@ -118,6 +118,26 @@ Read the latest 500 demo rows, choosing 11 examples without fan information. Com
 | 3375 | Single | 47 | 2 | 3431 |
 | 3376 | No Runs | 50 | 3 | 874 |
 | 3387 | Four Runs | 47 | 3 | 584 |
+
+## Phase 10A | 2026-12-26 | AI Innings Summary with Three Highlights
+
+Implemented additive `SummarySource` enum and `InningsSummary` table (`@@unique([matchId, cycle, innings])`) via migration `20261226000000_innings_summary`. Added separate bounded summary quota task (`"summary"`, `SUMMARY_PROVIDER`, default `"disabled"`, `500` Cloudflare neurons/day, `100` requests/day, `10` RPM, `max_tokens: 300`, `10,000 ms` HTTP timeout), preserving commentary (`7,500`), Ask (`1,000`), and moderation budgets.
+
+### Grounding & Semantic Hallucination Fix
+- Initial free-form JSON prose verification on Cycle `215` (Cloudflare `@cf/ibm-granite/granite-4.0-h-micro`, `6.3–7.1 s`) exposed semantic inversions: Innings 1 wrote `"scored 5 runs"` for a bowler who conceded 5 runs, and Innings 2 falsely claimed the chasing team won, attributed innings totals to one over, and inverted wickets lost/taken (correctly rejected as `FALLBACK`).
+- Replaced free-form prose with **constrained structured candidate selection**: the server computes authoritative batting/bowling/team/over stats and bounded candidates (`top_batter`, `best_bowler`, `decisive_over`, `boundaries`, `team_total`, `extras`), the AI selects & ranks 3 unique IDs + `templateStyle` (`balanced`, `concise`, `analytical`), and the server renders all numbers, names, match outcomes, and cricket wording deterministically.
+- Live re-verification on Cycle `215` succeeded cleanly (`1,632 ms` for Innings 1, `1,122 ms` for Innings 2) with zero hallucinations. Legacy row `cmy3zre1s0009etfopxosmuax` (Cycle `215`, Innings `1`) was corrected in a transaction to `source = "FALLBACK"` with authoritative deterministic wording.
+
+### Reliability & Verification
+- Exposed `GET /api/matches/:id/summaries?cycle=<n>` and independent WS `type: "summary"` events (never advancing ball replay cursor).
+- Reused Checkpoint 9G deadline-aware deferral (`isLiveDegraded() || msUntilNextTick() < 550`) with zero extra round trips inside `recordDelivery`.
+- Added bounded startup reconciliation for `[cycle - 1, cycle]` completed innings missing an `InningsSummary` row (never backfills all historical cycles).
+- Tests: `255` passing (`218` server across 13 files, `37` client across 8 files), both TypeScript checks and production builds passing.
+
+### Known Limitations
+- Daily summary quota (`100` requests/day, `500` neurons/day) does not cover every innings of continuous 4-over demo cycles; remaining innings honestly receive `FALLBACK` factual summaries.
+- Missing-job reconciliation is bounded to the current and immediately preceding cycle.
+- Sustained production simulator reliability remains pending (cross-region local runs saw occasional RTT spikes; Singapore Railway 2-min verification achieved `0` deadline violations and `24/24` readiness).
 | 3383 | Wicket | 51 | 3 | 3569 |
 | 3382 | Two Runs | 47 | 3 | 980 |
 | 3388 | Six Runs | 47 | 3 | 855 |

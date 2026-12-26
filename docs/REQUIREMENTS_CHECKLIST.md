@@ -111,7 +111,7 @@ Phase 7B has bounded real-provider checks, automated grounding checks and contro
 
 ## Optional Features (Only After M1–M7 Are Verified)
 - [ ] Redis pub/sub across two WebSocket instances
-- [ ] AI innings summary with three highlights
+- [x] AI innings summary with three highlights (Phase 10A: constrained structured candidate selection + deterministic rendering, additive `InningsSummary` model/migration, separate bounded quota budget, bounded crash-window reconciliation, `GET /api/matches/:id/summaries`, real-time WS `summary` updates, Match Centre & Analytics UI)
 - [ ] Push notifications for wickets
 - [ ] PWA with offline scorecard
 - [ ] Voice Ask the Match
