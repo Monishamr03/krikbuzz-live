@@ -7,6 +7,7 @@ import type { Server } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
 import { prisma } from "../db/prisma.js";
 import { onDelivery, replay, type DeliveryEvent } from "../modules/matches/service.js";
+import type { EventBus } from "./bus.js";
 
 function subscription(url: string) {
   if (!url.startsWith("/ws?") || url.length > 1024) return null;
@@ -29,7 +30,11 @@ function frame(event: DeliveryEvent) {
   return data;
 }
 
-export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 1024 * 1024) {
+export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 1024 * 1024, bus?: EventBus) {
+  const subDelivery = bus ? bus.onDelivery : onDelivery;
+  const subCommentary = bus ? bus.onCommentary : onCommentary;
+  const subSummary = bus ? bus.onSummary : onSummary;
+  const subChat = bus ? bus.onChat : onChat;
   let stopping = false;
   let windowEnd = 0;
   let attempts = 0;
@@ -98,14 +103,14 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       if (socket.bufferedAmount+Buffer.byteLength(data)>maxBytes) socket.close(1013,"Commentary backlog");
       else socket.send(data);
     }
-    socket.once("close",onCommentary(event=>{
+    socket.once("close",subCommentary(event=>{
       if (!open() || event.matchId!==id) return;
       const data = JSON.stringify(event);
       if (event.seq<=cursor) sendUpdate(data);
       else updates.set(event.seq,data);
       if (updates.size>512) socket.close(1013,"Commentary overflow");
     }));
-    socket.once("close",onSummary(event=>{
+    socket.once("close",subSummary(event=>{
       if (!open() || event.matchId!==id || replaying) return;
       const data = JSON.stringify(event);
       if (socket.bufferedAmount+Buffer.byteLength(data)>maxBytes) socket.close(1013,"Summary backlog");
@@ -129,7 +134,7 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
     }
 
     // Register before the first await, including the match lookup.
-    const unsubscribe = onDelivery(event => {
+    const unsubscribe = subDelivery(event => {
       if (!open() || event.matchId !== id || event.seq <= cursor) return;
       if (!replaying && event.seq === cursor + 1) return send(event);
       pending.set(event.seq, event);
@@ -138,8 +143,13 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       if (!replaying) queueReplay();
     });
     socket.once("close", unsubscribe);
+    if (bus) {
+      socket.once("close", bus.onReconnect(() => {
+        if (open() && !replaying) queueReplay();
+      }));
+    }
     // The browser reloads the latest chat window on ready, covering replay.
-    socket.once("close", onChat((matchId, data) => {
+    socket.once("close", subChat((matchId, data) => {
       if (matchId !== id || !open() || replaying) return;
       if (socket.bufferedAmount + Buffer.byteLength(data) > maxBytes) {
         socket.close(1013, "Chat backlog");

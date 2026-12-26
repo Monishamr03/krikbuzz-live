@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { env } from "../../config/env.js";
 import { listMatches, missedBalls, recordDelivery } from "./service.js";
 import { buckets, personal, standings, submit } from "../predictions/service.js";
 import { listSummaries } from "../../ai/summary.js";
@@ -91,6 +92,13 @@ matches.post("/:id/simulate", requireAuth, requireRole("ADMIN"), async (req, res
   const input = controlled.safeParse(body);
   if (!id.success || !input.success) {
     res.status(400).json({ error: "Invalid match ID or delivery." });
+    return;
+  }
+  if (id.data === "demo" && !env.ENABLE_SIMULATOR) {
+    res.status(409).json({
+      error: "Demo simulation is disabled on read-only replicas.",
+      code: "READ_ONLY_REPLICA",
+    });
     return;
   }
   const saved = await recordDelivery(id.data, Object.keys(body).length ? input.data : undefined);

@@ -48,6 +48,12 @@ const envSchema = z.object({
   MODERATION_REQUESTS_PER_MINUTE: z.coerce.number().int().min(0).max(60).default(8),
   MODERATION_REQUESTS_PER_DAY: z.coerce.number().int().min(0).max(10000).default(90),
   DEMO_TICK_MS: z.coerce.number().int().min(1000).max(10000).default(2400),
+  REDIS_URL: z.string().trim().optional().refine(
+    value => !value || /^rediss?:\/\/.+/i.test(value),
+    "REDIS_URL must start with redis:// or rediss://",
+  ),
+  ENABLE_SIMULATOR: z.enum(["true", "false"]).optional().transform(v => v !== "false"),
+  INSTANCE_ID: z.string().trim().min(1).max(64).regex(/^[\w-]+$/).optional(),
 }).superRefine((value, ctx) => {
   const production = value.NODE_ENV === "production";
   if ((production || value.CORS_ORIGIN !== undefined) &&

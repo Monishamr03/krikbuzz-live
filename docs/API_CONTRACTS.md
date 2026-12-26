@@ -524,3 +524,10 @@ The earlier pending-only description was for Phase 3. No URL, authentication rul
 - Uniqueness is enforced per `(matchId, cycle, innings)`. Real-time updates broadcast `type: "summary"` over `/ws?matchId=<id>` without advancing the ball replay cursor.
 - Summaries use a separate persistent quota task (`"summary"`, controlled by `SUMMARY_PROVIDER`, default `"disabled"`, `500` Cloudflare neurons/day, `100` requests/day, `10` RPM). The AI selects & ranks 3 unique candidate highlight IDs and a `templateStyle` (`balanced`, `concise`, `analytical`), while the server renders all statistics, names, match outcomes, and cricket wording deterministically. On timeout, quota exhaustion, or invalid/duplicate/unknown selections, the server stores and broadcasts `source: "fallback"`.
 - On restart, the worker recovers unfinished `PENDING` rows and reconciles missing completed innings only for the current and immediately preceding cycle (never backfilling all historical innings).
+
+## Phase 10B multi-instance Redis Pub/Sub details
+
+- Optional `REDIS_URL` (`redis://` or TLS `rediss://`) enables Redis Pub/Sub distribution across backend instances via `krikbuzz:match:<matchId>` channels with loop prevention (`origin: instanceId`) and per-match `seq` deduplication. Leaving `REDIS_URL` unset keeps the default single-instance in-process mode.
+- Exactly one backend instance should run with `ENABLE_SIMULATOR=true` (no automatic leader election). On read-only replicas (`ENABLE_SIMULATOR=false`), `POST /api/matches/demo/simulate` returns HTTP `409 Conflict` (`{ error: "...", code: "READ_ONLY_REPLICA" }`).
+- `GET /api/ready` returns `503 not_ready` when Redis is disconnected (`stage: "readiness.redis_disconnected"`), while preserving the existing `GET /api/health` contract.
+- When the Redis subscriber reconnects, existing open WebSocket connections automatically trigger PostgreSQL `replay()` from their cursor to recover missed deliveries in strict ascending `seq` order without manual page refresh.

@@ -138,6 +138,31 @@ Implemented additive `SummarySource` enum and `InningsSummary` table (`@@unique(
 - Daily summary quota (`100` requests/day, `500` neurons/day) does not cover every innings of continuous 4-over demo cycles; remaining innings honestly receive `FALLBACK` factual summaries.
 - Missing-job reconciliation is bounded to the current and immediately preceding cycle.
 - Sustained production simulator reliability remains pending (cross-region local runs saw occasional RTT spikes; Singapore Railway 2-min verification achieved `0` deadline violations and `24/24` readiness).
+
+## Phase 10B | 2026-12-26 | Redis Pub/Sub Multi-Instance Event Distribution
+
+Added optional Redis Pub/Sub distribution using the official `redis` (`^6.4.0`, `node >= 20.0.0`, `0` prod vulnerabilities via `npm audit --omit=dev --omit=optional`) client in `server/src/realtime/bus.ts`. Uses separate publisher and subscriber connections, TLS support for `rediss://`, bounded non-blocking publish queue (`512`), per-match channel isolation (`krikbuzz:match:<matchId>`), origin loop prevention, and per-match delivery `seq` deduplication.
+
+### Architecture & Single-Writer Topology
+- Leaving `REDIS_URL` unset preserves single-instance in-process distribution with zero behavior change.
+- Exactly one backend instance runs with `ENABLE_SIMULATOR=true` (no automatic leader election); additional API/WS replicas run with `ENABLE_SIMULATOR=false` and reject `POST /api/matches/demo/simulate` with `409 READ_ONLY_REPLICA`.
+- `GET /api/ready` truthfully reports `503` when Redis is disconnected, and `bus.onReconnect()` triggers automatic PostgreSQL `replay()` on existing open WebSocket connections.
+
+### Real Upstash Redis Singapore Verification
+- **TLS probe**: connected pub+sub in `540 ms`, `PING` → `PONG` in `133 ms`, Pub/Sub round-trip `147 ms`.
+- **Two independent Node.js processes** (`server/scripts/verify-two-instance.mjs`, writer on port `4101`, replica on port `4102`, `DEMO_TICK_MS=2400`, `VERIFY_MS=25000`, AI providers disabled): `50/50` WebSocket clients ready (25 per instance), `11` contiguous deliveries, `550/550` ball receipts (`0` missing, `0` duplicate, `0` unordered, `0` errors), `750` commentary events, `readyA: 200`, `readyB: 200`.
+- **5-event propagation (isolated synthetic channel ID)**: `ball` + embedded `leaderboard` `131 ms`, `commentary` `113 ms`, `summary` `120 ms`, `chat` `110 ms` (all 5 received).
+- **Real Neon PostgreSQL WS replay** on a Redis-backed replica: `since: 10897`, `lastSeq: 10900`, `replayed: [10898, 10899, 10900]` (`exactCount: true`).
+- **Automated tests**: `261` passing (`224` server across 14 files, `37` client across 8 files), both TypeScript checks and production builds passing.
+
+### Known Limitations
+- Live Redis disconnection recovery was mock-tested only (`tests/redis-bus.test.ts`); no forced TCP kill drill was executed against live Upstash.
+- End-to-end browser outage reconciliation remains unverified.
+- Explicit summary reconciliation after outages remains unverified.
+- Full WebSocket end-to-end latency and sustained simulator cadence were not measured in the 25-second integration test.
+- Distributed rate limiting is not implemented (chat 5/10s and IP limits remain per-process).
+- Upstash free tier (`500,000` commands/month) is insufficient for the estimated continuous 24/7 `2400 ms` demo workload (~`73,000` publishes/day).
+- Real Redis integration verification used disabled AI providers to conserve real AI quota.
 | 3383 | Wicket | 51 | 3 | 3569 |
 | 3382 | Two Runs | 47 | 3 | 980 |
 | 3388 | Six Runs | 47 | 3 | 855 |

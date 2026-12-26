@@ -9,7 +9,11 @@ async function probeDemo() {
   return demo?.isAutoLive === true;
 }
 
-export function createReadiness(probe = probeDemo, isFresh = () => runtimeStatus().fresh) {
+export function createReadiness(
+  probe = probeDemo,
+  isFresh = () => runtimeStatus().fresh,
+  isBusReady = () => true,
+) {
   let cached: { available: boolean; expires: number } | undefined;
   let inFlight: Promise<boolean> | undefined;
 
@@ -55,6 +59,8 @@ export function createReadiness(probe = probeDemo, isFresh = () => runtimeStatus
     const available = await checkDatabase();
     const fresh = isFresh();
     if (!fresh) diagnostic("Readiness simulator_stale", { stage: "readiness.simulator_stale", matchId: "demo" });
-    return available && fresh;
+    const busReady = isBusReady();
+    if (!busReady) diagnostic("Readiness redis_disconnected", { stage: "readiness.redis_disconnected", matchId: "demo" });
+    return available && fresh && busReady;
   };
 }
