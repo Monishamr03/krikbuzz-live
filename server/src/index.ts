@@ -4,6 +4,7 @@ import { env } from "./config/env.js";
 import { prisma } from "./db/prisma.js";
 import { onDelivery } from "./modules/matches/service.js";
 import { startSimulator } from "./modules/matches/simulator.js";
+import { startPushDispatcher } from "./modules/push/service.js";
 import { onChat } from "./modules/chat/router.js";
 import { attachStream } from "./realtime/stream.js";
 import { createEventBus } from "./realtime/bus.js";
@@ -55,6 +56,7 @@ const server = createServer(createApp({ ...createProvider(), generate: ai.genera
 const closeStream = attachStream(server, undefined, undefined, bus);
 let stopCommentary: (() => Promise<void>) | undefined;
 let stopSummaries: (() => Promise<void>) | undefined;
+let stopPush: (() => Promise<void>) | undefined;
 let stop: (() => Promise<void>) | undefined;
 
 server.listen(env.PORT, () => {
@@ -66,6 +68,7 @@ server.listen(env.PORT, () => {
   if (env.NODE_ENV !== "test" && env.ENABLE_SIMULATOR) {
     stopCommentary = startCommentary(env.COMMENTARY_PROVIDER === "disabled" ? undefined : ai.generate);
     stopSummaries = startSummaries(env.SUMMARY_PROVIDER === "disabled" ? undefined : ai.generate);
+    stopPush = startPushDispatcher();
     stop = startSimulator();
   }
 });
@@ -81,6 +84,7 @@ async function shutdown() {
   await stop?.();
   await stopCommentary?.();
   await stopSummaries?.();
+  await stopPush?.();
   await closeStream();
   await bus.close();
   await stopped;

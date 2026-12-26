@@ -112,6 +112,6 @@ Phase 7B has bounded real-provider checks, automated grounding checks and contro
 ## Optional Features (Only After M1–M7 Are Verified)
 - [x] Redis pub/sub across two WebSocket instances (Phase 10B: official `redis` TLS Pub/Sub adapter, separate pub/sub clients, single-writer `ENABLE_SIMULATOR` guard with `409 READ_ONLY_REPLICA`, loop prevention, dedupe, `onReconnect` Postgres replay, truthful `/api/ready` Redis check, verified against real Upstash TLS Redis Singapore)
 - [x] AI innings summary with three highlights (Phase 10A: constrained structured candidate selection + deterministic rendering, additive `InningsSummary` model/migration, separate bounded quota budget, bounded crash-window reconciliation, `GET /api/matches/:id/summaries`, real-time WS `summary` updates, Match Centre & Analytics UI)
-- [ ] Push notifications for wickets
+- [x] Push notifications for wickets (Phase 10C: standard Web Push + VAPID, additive `PushSubscription` migration applied to Neon, SSRF HTTPS allowlist without localhost exception, shared-endpoint dedupe, `404`/`410` pruning, browser subscribe/unsubscribe verified, 3 genuine FCM `HTTP 201` responses in `656–753 ms`; actual desktop banner display and click navigation remain unverified)
 - [ ] PWA with offline scorecard
 - [ ] Voice Ask the Match

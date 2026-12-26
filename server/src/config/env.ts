@@ -54,6 +54,12 @@ const envSchema = z.object({
   ),
   ENABLE_SIMULATOR: z.enum(["true", "false"]).optional().transform(v => v !== "false"),
   INSTANCE_ID: z.string().trim().min(1).max(64).regex(/^[\w-]+$/).optional(),
+  VAPID_PUBLIC_KEY: z.string().trim().optional(),
+  VAPID_PRIVATE_KEY: z.string().trim().optional(),
+  VAPID_SUBJECT: z.string().trim().optional().refine(
+    value => !value || /^(mailto:.+|https:\/\/.+)$/i.test(value),
+    "VAPID_SUBJECT must be a mailto: or https:// URI",
+  ),
 }).superRefine((value, ctx) => {
   const production = value.NODE_ENV === "production";
   if ((production || value.CORS_ORIGIN !== undefined) &&

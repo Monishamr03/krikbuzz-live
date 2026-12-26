@@ -163,6 +163,25 @@ Added optional Redis Pub/Sub distribution using the official `redis` (`^6.4.0`, 
 - Distributed rate limiting is not implemented (chat 5/10s and IP limits remain per-process).
 - Upstash free tier (`500,000` commands/month) is insufficient for the estimated continuous 24/7 `2400 ms` demo workload (~`73,000` publishes/day).
 - Real Redis integration verification used disabled AI providers to conserve real AI quota.
+
+## Phase 10C | 2026-12-26 | Browser Push Notifications for Wicket Events
+
+Added standard Web Push (`web-push` with VAPID, named ESM imports `{ setVapidDetails, sendNotification }`) using additive migration `20261226010000_push_subscriptions` (`PushSubscription` table with `@@unique([userId, matchId, endpoint])`, applied to Neon Singapore). Added `/api/push` routes (`config`, `status`, `subscribe`, `unsubscribe`), SSRF HTTPS allowlist (strictly rejecting `localhost`, private IPs, and non-HTTPS URLs in all environments), bounded async single-writer dispatcher (`maxQueueSize: 64`, `maxConcurrency: 4`, `timeout: 4000 ms`, `TTL: 60`), `404`/`410` pruning, `PushAlerts.tsx` notification bell UI, and PWA-ready `client/public/sw.js`.
+
+### Verification Results
+- **Neon migration**: `prisma migrate status` confirmed all 4 migrations up to date; `PushSubscription` table accessible.
+- **Browser subscription & unsubscribe**: Verified Enable Wicket Alerts (persisted `fcm.googleapis.com` subscription row `cmy4374lc000letzcpsjnuqqu` on `demo`), Disable Wicket Alerts, and responsive mobile layout.
+- **Genuine FCM delivery responses**: Three live wicket deliveries were accepted by `fcm.googleapis.com` with **`HTTP 201`**:
+  - `seq 11413`: `201` in `753 ms`
+  - `seq 11489`: `201` in `751 ms`
+  - `seq 11502`: `201` in `656 ms`
+- **Automated tests**: `267` passing (`228` server across 15 files, `39` client across 9 files), both TypeScript checks and production builds passing.
+
+### Known Limitations
+- **Desktop notification display & click navigation remain unverified**: `HTTP 201` proves push-service acceptance only (not end-to-end OS/browser banner rendering or click handling).
+- **Shared-browser subscription behavior**: Logout does not automatically unsubscribe the shared browser endpoint; dispatch deduplicates by `endpoint` so shared browsers receive at most one alert per wicket.
+- **Process-local deduplication**: Wicket `seq` deduplication (`256` recent IDs) is kept in process memory on the single writer instance.
+- **Dispatch cap**: Queries up to `256` subscriptions per match per wicket (`take: 256`).
 | 3383 | Wicket | 51 | 3 | 3569 |
 | 3382 | Two Runs | 47 | 3 | 980 |
 | 3388 | Six Runs | 47 | 3 | 855 |

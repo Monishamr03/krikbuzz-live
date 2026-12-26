@@ -531,3 +531,12 @@ The earlier pending-only description was for Phase 3. No URL, authentication rul
 - Exactly one backend instance should run with `ENABLE_SIMULATOR=true` (no automatic leader election). On read-only replicas (`ENABLE_SIMULATOR=false`), `POST /api/matches/demo/simulate` returns HTTP `409 Conflict` (`{ error: "...", code: "READ_ONLY_REPLICA" }`).
 - `GET /api/ready` returns `503 not_ready` when Redis is disconnected (`stage: "readiness.redis_disconnected"`), while preserving the existing `GET /api/health` contract.
 - When the Redis subscriber reconnects, existing open WebSocket connections automatically trigger PostgreSQL `replay()` from their cursor to recover missed deliveries in strict ascending `seq` order without manual page refresh.
+
+## Phase 10C Web Push wicket notifications
+
+- `GET /api/push/config` *(Public)* returns `{ enabled: boolean, publicKey: string | null }`. Gracefully returns `{ enabled: false, publicKey: null }` when VAPID credentials are absent.
+- `GET /api/push/matches/:id/status` *(Auth required)* returns `{ subscribed: boolean, count: number }` for the current user and match.
+- `POST /api/push/matches/:id/subscribe` *(Auth required, rate-limited 20/min)* validates the push subscription endpoint against an HTTPS allowlist (SSRF protection; HTTP `localhost`/`127.0.0.1` permitted only outside production) and upserts `(userId, matchId, endpoint)`.
+- `POST /api/push/matches/:id/unsubscribe` *(Auth required, rate-limited 20/min)* deletes only subscriptions owned by the authenticated user for the given match and endpoint.
+- Notifications trigger strictly on committed wicket deliveries (`isWicket === true`) on the single writer instance (`ENABLE_SIMULATOR=true`), never during replay/reconnect. Expired endpoints returning HTTP `404` or `410` are pruned automatically.
+- Dispatch deduplicates subscriptions by `endpoint` (shared browser receives at most one alert per wicket across accounts), uses process-local `seq` deduplication (`256` recent IDs), and caps queries at `256` subscriptions per match per wicket.

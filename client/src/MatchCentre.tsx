@@ -8,6 +8,7 @@ import Predictions from "./Predictions";
 import Arena, { ballTone, Indicator } from "./Arena";
 import Scorecard from "./Scorecard";
 import InningsSummary from "./InningsSummary";
+import PushAlerts from "./PushAlerts";
 import "./match.css";
 
 const endpoint = base + "/api/matches";
@@ -96,6 +97,7 @@ export default function MatchCentre({ view, session, onStatus }: {
       </Predictions>
     </div>
     <footer className="match-footer">
+      <PushAlerts matchId={m.id} session={session}/>
       {m.previousResult && <span>Previous match · {m.previousResult}</span>}
       <span>Demo match · Cycle {m.cycle} · Last delivery #{m.lastSeq}</span>
     </footer>

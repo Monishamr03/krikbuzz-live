@@ -8,6 +8,7 @@ import { matches } from "./modules/matches/router.js";
 import { askRouter } from "./ai/ask.js";
 import { createProvider, type AiProvider } from "./ai/provider.js";
 import { chatRouter } from "./modules/chat/router.js";
+import { pushRouter } from "./modules/push/router.js";
 import { createReadiness } from "./runtime/readiness.js";
 import { diagnostic, safeError } from "./runtime/monitor.js";
 
@@ -46,6 +47,7 @@ export function createApp(provider:AiProvider = createProvider(), ready = create
   });
 
   app.use("/api/auth", authRouter());
+  app.use("/api/push", pushRouter());
   app.use("/api/matches", matches);
   app.use("/api/matches", chatRouter(provider));
 

@@ -396,3 +396,60 @@ main { background: var(--bg); color: var(--text); }
 @media (max-width: 48rem) {
   .summary-grid { grid-template-columns: 1fr; }
 }
+
+/* Phase 10C: Wicket Push Alerts */
+.push-alerts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .6rem;
+}
+.push-alerts-main {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.push-bell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 999px;
+  border: 1px solid #304254;
+  color: #9cb0c4;
+  background: rgba(15, 24, 34, .85);
+}
+.push-bell[data-active] {
+  border-color: #2f855a;
+  color: #9ae6b4;
+  background: rgba(22, 101, 52, .28);
+}
+.push-btn {
+  font-size: .74rem;
+  font-weight: 600;
+  padding: .28rem .65rem;
+  border-radius: 999px;
+  border: 1px solid #384c60;
+  background: rgba(20, 31, 43, .92);
+  color: #e2ecf5;
+  cursor: pointer;
+}
+.push-btn-primary {
+  border-color: #3182ce;
+  background: rgba(30, 64, 175, .35);
+  color: #ebf8ff;
+}
+.push-btn:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+.push-note, .push-note-link, .push-status {
+  font-size: .74rem;
+  margin: 0;
+  color: var(--muted, #a8b6c6);
+}
+.push-note-link {
+  color: #90cdf4;
+  text-decoration: underline;
+}
