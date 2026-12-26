@@ -87,3 +87,27 @@ it("includes pending and fallback in coverage and distinguishes an empty window"
   ])).toEqual({ total: 6, ai: 2, fallback: 3, pending: 1, genuinePercent: 33.33 });
   expect(coverageCounts([]).genuinePercent).toBeNull();
 });
+
+it("enforces a shared cross-task daily neuron ceiling atomically across restarts and reconciliation", async () => {
+  const now = Date.parse("2026-12-26T12:00:00Z");
+  const db = quotaFixture(() => now);
+  const shared = { perMinute: 60, dailyUsage: 5, sharedDailyUsage: 6 };
+
+  // Concurrent cross-task calls sum to at most 6 neurons even though each task allows 5.
+  const results = await Promise.allSettled([
+    db.open().reserve("cloudflare", "commentary", 3, shared),
+    db.open().reserve("cloudflare", "summary", 3, shared),
+    db.open().reserve("cloudflare", "ask", 3, shared),
+  ]);
+  const approved = results.flatMap(r => r.status === "fulfilled" ? [r.value] : []);
+  expect(approved).toHaveLength(2);
+  expect(results.filter(r => r.status === "rejected")).toHaveLength(1);
+
+  // Fresh instance (simulating restart) sees the persisted combined total and rejects another call.
+  await expect(db.open().reserve("cloudflare", "ask", 1, shared)).rejects.toBeInstanceOf(QuotaExceeded);
+
+  // Reconciling actual reported usage down frees headroom for a subsequent task.
+  await db.open().finish(approved[0]!, { usage: { input: 100, output: 10, cost: 1 } });
+  const third = await db.open().reserve("cloudflare", "ask", 2, shared);
+  expect(third.task).toBe("ask");
+});

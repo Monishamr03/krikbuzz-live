@@ -40,6 +40,10 @@ export function quotaFixture(now: () => number) {
       Object.assign(states.get(where.provider)!, data) },
     aiQuotaDay: {
       findUnique: async ({ where }: { where: { provider_task_day: DayKey } }) => days.get(key(where.provider_task_day)),
+      findMany: async ({ where }: { where: { provider: string; day: string } }) =>
+        [...days.entries()]
+          .filter(([k]) => k.startsWith(where.provider + ":") && k.endsWith(":" + where.day))
+          .map(([k, v]) => ({ task: k.split(":")[1]!, estimatedUsage: v.estimatedUsage ?? 0, requests: v.requests ?? 0 })),
       upsert: async ({ where, create, update }: { where: { provider_task_day: DayKey }; create: DayKey & Data; update: Data }) => {
         const { provider, task, day, ...data } = create;
         change(where.provider_task_day, days.has(key(where.provider_task_day)) ? update : data);

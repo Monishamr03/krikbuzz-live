@@ -20,7 +20,12 @@ function subscription(url: string) {
 }
 
 const frames = new WeakMap<DeliveryEvent, string>();
-function frame(event: DeliveryEvent) {
+function frame(event: DeliveryEvent, isReplay = false) {
+  if (isReplay) {
+    const { ball, match, matchId, type } = event;
+    const { currentInnings, currentOver, targetRuns, nextOpenOver } = match;
+    return JSON.stringify({ type, matchId, ...ball, currentInnings, currentOver, targetRuns, nextOpenOver, match, replayed: true });
+  }
   const cached = frames.get(event);
   if (cached) return cached;
   const { ball, match, matchId, type } = event;
@@ -125,9 +130,9 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
       if (socket.bufferedAmount+Buffer.byteLength(data)>maxBytes) socket.close(1013,"Summary backlog");
       else socket.send(data);
     }));
-    function send(event: DeliveryEvent) {
+    function send(event: DeliveryEvent, isReplay = false) {
       if (event.seq !== cursor + 1) throw new Error("Sequence gap");
-      const data = frame(event);
+      const data = frame(event, isReplay);
       const board = event.settlement && JSON.stringify(event.settlement);
       if (socket.bufferedAmount + Buffer.byteLength(data) + Buffer.byteLength(board ?? "") > maxBytes) {
         socket.close(1013, "Reconnect from last received sequence");
@@ -195,7 +200,8 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
         if (cursor > match.lastSeq) return socket.close(4400, "Future sequence");
         for await (const event of replay(match, cursor, open)) {
           if (!open()) return;
-          send(pending.get(event.seq) ?? event);
+          const liveEvent = pending.get(event.seq);
+          send(liveEvent ?? event, !liveEvent);
           if (!open()) return;
         }
         if (!open()) return;

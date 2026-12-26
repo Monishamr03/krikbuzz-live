@@ -227,6 +227,13 @@ Audited `main` at `6d30023` against M1–M7, bonuses 10A–10E, security, DB hyg
   - Confirmed `9/11` call errors were `AI quota unavailable` (40 RPM pressure at `2,000 ms` = `30` live + `8` recovery = `38` req/min). Keep **`DEMO_TICK_MS=2400`** in production (`33` req/min, `~3,763` neurons/day).
   - Confirmed all `4/4` new-delivery fallbacks were legal dot balls where Granite returned `"No Score"`, rejected by `validCall()`. Fixed in `e338dc1` (`fix: accept grounded no-score commentary for dot balls`) with regression tests in `server/tests/ai.test.ts`.
 
+## Phase 14 | 2026-12-26 | Final Quota Ceiling, Replay Timestamp Fix & Master Verification
+
+- **Per-task AI concurrency fix (`f9fd8dc`)**: Replaced single shared `active` counter in `server/src/ai/generation.ts` with `{ commentary: 0, ask: 0, summary: 0 }` so continuous live commentary never starves innings summaries (`maxActive = 1`). Verified **`5/5` (`100%`)** naturally completed innings (Cycles `398–400`) produced genuine Cloudflare **`AI`** summaries with `3` accurate highlights (`0/115` `> 3,000 ms` ball gaps, `115/117` genuine commentary, Ask `200` `"ai"`, Analytics UI `AI SUMMARY` badge confirmed).
+- **Shared cross-task Cloudflare daily quota ceiling**: Enforced atomic `sharedDailyUsage: 9500` neurons/day across `commentary` (`5,500`), `summary` (`2,000` neurons / `2,200` req/day), and `ask` (`500` neurons / `250` req/day) inside `AiQuotaState` `FOR UPDATE` lock in `server/src/ai/quota.ts`, reserving a `500`-neuron buffer under Cloudflare's official `10,000` free neurons/day cap (resets `00:00 UTC`).
+- **Replay timestamp separation**: Updated `server/src/realtime/stream.ts` so replayed frames emit `replayed: true` and omit `publishedAtMs`, eliminating contamination of live publication interval and latency measurements.
+- **Automated tests**: **`280/280` passing** (`232` server across 15 files, `48` client across 10 files), both typechecks and builds passing, **`0`** prod dependency vulnerabilities.
+
 ## Phase 13 | 2026-12-26 | Production Deployment & Acceptance Testing
 
 - **Live deployments**: Backend on Railway Singapore (`https://krikbuzz-backend-production.up.railway.app`, deployment `d16fb748-09b7-4790-a29c-98e851ba363c`, `Node.js 22.24.0`, `1` replica, `REDIS_URL` unset, exact `CORS_ORIGIN=https://krikbuzz-live-dun-chi.vercel.app`). Frontend on Vercel Hobby (`https://krikbuzz-live-dun-chi.vercel.app`, deployment `dpl_2T3iTRNFDmmbx9qXX5ozVuYjo2x4`).

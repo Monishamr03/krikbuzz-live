@@ -204,7 +204,7 @@ it("uses the updated 300-token output ceiling when reserving Cloudflare summary 
       CLOUDFLARE_MODEL: "@cf/ibm-granite/granite-4.0-h-micro",
     },
     vi.fn(),
-    8500,
+    9500,
     { reserve, finish },
   );
 
@@ -214,7 +214,7 @@ it("uses the updated 300-token output ceiling when reserving Cloudflare summary 
   expect(provider).toBe("cloudflare");
   expect(task).toBe("summary");
   expect(estimate).toBeCloseTo(neurons(164, 300), 6);
-  expect(limits).toEqual({ perMinute: 10, perDay: 100, dailyUsage: 500 });
+  expect(limits).toEqual({ perMinute: 10, perDay: 2200, dailyUsage: 2000, sharedDailyUsage: 9500 });
 });
 
 it("does not let in-flight commentary starve summary concurrency while still capping summary at 1", async () => {

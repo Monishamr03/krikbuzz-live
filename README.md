@@ -161,24 +161,26 @@ Full schemas are documented in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
 - **Provider abstraction**: Commentary, Ask, and Innings Summary run behind a shared `AiProvider` / `generation()` layer; Groq moderation runs independently and fails closed (`503` if unavailable, `422` if blocked).
 - **Zero fabricated stats**: Commentary accepts strict short event calls; Ask answers only verified patterns and re-checks wording; Innings Summary uses constrained candidate selection where the AI ranks 3 unique highlight IDs and the server renders all numbers, player names, and match outcomes deterministically.
 - **Honest labeling**: Every AI output is tagged `"ai"`; local deterministic text is always tagged `"fallback"`.
-- **Persistent quotas**: Daily/minute limits live in PostgreSQL (`AiQuotaState`, `AiQuotaDay`) with separate ceilings for commentary (`7,500` neurons/day), Ask (`1,000` neurons/day), and Summary (`500` neurons/day, `100` req/day).
+- **Persistent quotas**: Daily/minute limits live in PostgreSQL (`AiQuotaState`, `AiQuotaDay`) with a **shared cross-task Cloudflare daily ceiling (`9,500` neurons/day, leaving a `500`-neuron safety reserve under the `10,000` free tier)** plus per-task caps: commentary (`5,500` neurons/day), Summary (`2,000` neurons/day, `2,200` req/day), and Ask (`500` neurons/day, `250` req/day).
 
 ---
 
 ## Verified Test & Benchmark Results
 
-- **Automated tests** (`npm.cmd test`): **276 passing** (`228` server across 15 files, `48` client across 10 files).
+- **Automated tests** (`npm.cmd test`): **280 passing** (`232` server across 15 files, `48` client across 10 files).
 - **TypeScript & production builds**: `0` errors across server and client.
 - **Production dependency audit** (`npm.cmd audit --omit=dev --omit=optional`): **`0` vulnerabilities**.
-- **5-minute public production WSS load test** (`50` simultaneous clients against `wss://krikbuzz-backend-production.up.railway.app`, `DEMO_TICK_MS=2000`, genuine Cloudflare AI enabled):
-  - `161` contiguous deliveries (`seq 15983..16143`), `0` gaps, **`8,050 / 8,050`** receipts (`0` missing, `0` duplicates, `0` out-of-order, `0` socket errors).
-  - Mid-run reconnect & replay drill (`5` clients disconnected `10 s` at `seq 16048`): all `5` reconnected and recovered with `0` gaps and `0` duplicates.
-  - First-receipt intervals (`160`): `min 267 ms`, `avg 2,013 ms`, `p50 2,002 ms`, `p95 2,122 ms`, `p99 2,526 ms`, `max 5,165 ms` (`1/160 > 3,000 ms`, reflecting a transient public-internet burst from the single Windows test host).
-  - Fanout spread across 50 clients (same local clock): `min 4 ms`, `avg 417 ms`, `p95 1,983 ms`, `max 9,997 ms`.
-  - Readiness (`/api/ready`, `10 s` polling): **`26/27`** returned `200` (`1` client-side `5,011 ms` timeout).
-  - Genuine Cloudflare AI commentary: **`161/161` (`100.0%`)** persisted with `commentarySource: "ai"` during this 5-min window (`9,334` WS commentary events incl. backlog drainage).
-  - *Clock-skew note*: public HTTP `Date` header probe measured `rttMs: 355–1,948 ms` and rough offset `-544 ms` to `+242 ms`; raw server-to-client one-way latency is not reported because client and server clocks are not NTP-synchronized.
-- **2-minute Railway Singapore smoke test** (`62` deliveries, `seq 14450..14511`): `0/61` gaps `> 3,000 ms` (`max 2,692 ms`), `20/20` readiness, `62/62` (`100%`) genuine AI commentary.
+- **10-minute public production acceptance test** (`e778252`, `50` uninterrupted live `wss://` clients + `5` separate reconnect clients, `DEMO_TICK_MS=2000`, genuine Cloudflare AI enabled):
+  - `308` contiguous deliveries (`seq 16935..17242`), `0` gaps, **`15,400 / 15,400`** live receipts (`0` missing, `0` duplicates, `0` out-of-order, `0` errors).
+  - Reconnect drill (`5` clients disconnected `10 s` at `seq 17094`): `5/5` reconnected and recovered with `0` gaps and `0` duplicates.
+  - Server `publishedAtMs` intervals (`307`): `avg 1,978 ms`, **`p50 2,000 ms`**, **`p95 2,014 ms`**, **`p99 2,019 ms`**, **`max 2,187 ms`** (**`0/307 > 3,000 ms`**).
+  - Live first-receipt intervals (`307`): `min 1,267 ms`, `avg 2,001 ms`, `p95 2,040 ms`, **`max 2,484 ms`** (**`0/307 > 3,000 ms`**).
+  - One-way latency estimate (`X-Server-Time-Ms`, `±39–44 ms` uncertainty): **`p50 48 ms`**, **`p95 113 ms`**, **`p99 406 ms`**, `max 1,880 ms` (`7/15,400` or `0.045%` `> 1,000 ms`).
+  - Readiness (`/api/ready`): **`52/52` (`100%`)** returned `200 ready`.
+  - Genuine Cloudflare AI commentary: **`307/308` (`99.7%`)** persisted (`1` honest fallback, `0` pending).
+- **Live AI Innings Summary verification** (`f9fd8dc`, per-task concurrency fix):
+  - **`5/5` (`100%`)** naturally completed innings (Cycles `398–400`) produced genuine Cloudflare **`AI`** summaries with `3` unique, factually accurate highlights (`0` fallbacks, `0` interference with `115/117` live AI commentary or `0/115` `> 3,000 ms` ball intervals).
+  - Live `#analytics` view verified rendering **`AI SUMMARY`** badge with `0` console errors or overflow.
 - **Authenticated production feature check** (`evaluator@krikbuzz-demo.invalid`): signup role-escalation blocked (`FAN`), login/`me` `200`, unauth `401`, prediction locking `409`, valid prediction `201` → settled (`+3` pts adjacent hit on leaderboard), duplicate `409`, normal chat `201`, abusive chat `422` (not persisted/broadcast), grounded Ask `200` (`"ai"`), unsupported Ask refused (`200`), Cycle `330` Innings `1` summary (`3` highlights, honest `"fallback"`).
 - **Upstash TLS Redis Singapore 2-instance verification** (`25 s`, `2` processes, `50` WS clients, AI disabled): `550/550` ball receipts, `0` missing/duplicate/unordered; synthetic 5-event propagation `110–131 ms`; real Neon replay verified.
 - **Live FCM Web Push acceptance**: 3 genuine wicket deliveries accepted with `HTTP 201` (`656–753 ms`).

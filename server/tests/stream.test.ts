@@ -59,7 +59,7 @@ afterEach(async () => {
 function client(query="matchId=demo&since=0",autoPong=true) {
   shutdown ??= attachStream(server);
   const ws = new WebSocket(url+"/ws?"+query,{autoPong});
-  const messages: {seq?:number,type:string,event?:string}[] = [];
+  const messages: {seq?:number,type:string,event?:string,replayed?:boolean,publishedAtMs?:number}[] = [];
   ws.on("message",raw => messages.push(JSON.parse(raw.toString())));
   const balls = () => messages.filter(m => m.type==="ball").map(m => m.seq);
   const ready = () => vi.waitFor(() => expect(messages.at(-1)?.event).toBe("ready"));
@@ -247,6 +247,19 @@ it("caches serialized commentary frames per event object", () => {
   } finally {
     spy.mockRestore();
   }
+});
+
+it("marks replayed deliveries without assigning a fresh publishedAtMs timestamp", async () => {
+  db.findUnique.mockResolvedValue({ ...match, lastSeq: 1 });
+  db.findUniqueOrThrow.mockResolvedValue({ cycle: 1 });
+  db.findMany.mockResolvedValueOnce([{ ...row(1), createdAt: new Date() }]).mockResolvedValue([]);
+  shutdown = attachStream(server);
+  const peer = client("matchId=demo&since=0");
+  await peer.ready();
+  const replayed = peer.messages.find(f => f.type === "ball" && f.seq === 1);
+  expect(replayed).toBeDefined();
+  expect(replayed?.replayed).toBe(true);
+  expect(replayed?.publishedAtMs).toBeUndefined();
 });
 
 it.each(["WS_ATTEMPTS_PER_PEER", "WS_ATTEMPTS_GLOBAL"] as const)("rejects a burst at %s", async key => {

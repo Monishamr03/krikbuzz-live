@@ -23,10 +23,11 @@ export function neurons(input:number, output:number) {
   return (1542 * input + 10158 * output) / 1e6;
 }
 
-export function generation(config: Env = env, transport = fetch, ceiling = 8500, accounting: QuotaAccounting = quota) {
+export function generation(config: Env = env, transport = fetch, ceiling = 9500, accounting: QuotaAccounting = quota) {
   const active = { commentary: 0, ask: 0, summary: 0 };
-  const askBudget = Math.min(1000, ceiling / 2);
-  const summaryBudget = 500;
+  const askBudget = Math.min(500, ceiling / 2);
+  const summaryBudget = Math.min(2000, ceiling / 2);
+  const commentaryBudget = Math.min(5500, Math.max(0, ceiling - askBudget));
   const generate: Generate = async (task, prompt, signal) => {
     const ask = task === "ask";
     const summary = task === "summary";
@@ -47,8 +48,9 @@ export function generation(config: Env = env, transport = fetch, ceiling = 8500,
     try {
       const reservation = await accounting.reserve(provider, task, estimate, {
         perMinute: summary ? 10 : ask ? 20 : 40,
-        perDay: summary ? 100 : ask ? 250 : undefined,
-        dailyUsage: cf ? (summary ? summaryBudget : ask ? askBudget : ceiling - askBudget) : undefined,
+        perDay: summary ? 2200 : ask ? 250 : undefined,
+        dailyUsage: cf ? (summary ? summaryBudget : ask ? askBudget : commentaryBudget) : undefined,
+        sharedDailyUsage: cf ? ceiling : undefined,
       });
       if (signal.aborted) throw Error("AI unavailable");
       let response: Response | undefined;

@@ -3,7 +3,7 @@ import { prisma } from "../db/prisma.js";
 
 export type Provider = "cloudflare" | "gemini" | "groq";
 export type Task = "commentary" | "ask" | "moderation" | "summary";
-type Limits = { perMinute: number; perDay?: number; dailyUsage?: number };
+type Limits = { perMinute: number; perDay?: number; dailyUsage?: number; sharedDailyUsage?: number };
 type Reservation = { provider: Provider; task: Task; day: string; estimate: number };
 export type Usage = { input: number; output: number; cost?: number };
 type Outcome = { usage?: Usage; failure?: boolean; rateLimited?: boolean; cooldownUntil?: Date; allow?: boolean };
@@ -67,9 +67,15 @@ export function createQuota(db = prisma): QuotaAccounting {
       const recent = recentSchema.parse(state.recent).filter(call => call.at > now - (rollingDay ? dayMs : minute));
       const own = recent.filter(call => call.task === task);
       const lastMinute = own.filter(call => call.at > now - minute);
-      const daily = limits.dailyUsage !== undefined || (!rollingDay && limits.perDay !== undefined)
-        ? await tx.aiQuotaDay.findUnique({ where, select: { estimatedUsage: true, requests: true } })
-        : null;
+      const needsDaily = limits.dailyUsage !== undefined || limits.sharedDailyUsage !== undefined || (!rollingDay && limits.perDay !== undefined);
+      const dayRows = needsDaily
+        ? await tx.aiQuotaDay.findMany({
+            where: { provider, day },
+            select: { task: true, estimatedUsage: true, requests: true },
+          })
+        : [];
+      const daily = dayRows.find(row => row.task === task) ?? null;
+      const sharedUsage = dayRows.reduce((sum, row) => sum + row.estimatedUsage, 0);
       const dailyRequests = rollingDay ? own.length : daily?.requests ?? 0;
       const retryAt = Math.max(
         state.cooldownUntil?.getTime() ?? 0,
@@ -77,6 +83,8 @@ export function createQuota(db = prisma): QuotaAccounting {
         limits.perDay !== undefined && dailyRequests >= limits.perDay
           ? rollingDay ? (own.at(-limits.perDay)?.at ?? now) + dayMs : nextDay(provider, now) : 0,
         limits.dailyUsage !== undefined && (daily?.estimatedUsage ?? 0) + estimate > limits.dailyUsage
+          ? nextDay(provider, now) : 0,
+        limits.sharedDailyUsage !== undefined && sharedUsage + estimate > limits.sharedDailyUsage
           ? nextDay(provider, now) : 0,
       );
       if (retryAt > now) {
@@ -100,7 +108,7 @@ export function createQuota(db = prisma): QuotaAccounting {
       if ((unavailableUntil.get(provider) ?? 0) > now) throw Error("AI unavailable");
       if (limits.perMinute === 0 || limits.perDay === 0) throw new QuotaExceeded(60);
       const cacheKey = provider + ":" + task;
-      const policy = JSON.stringify([limits.perMinute, limits.perDay, limits.dailyUsage]);
+      const policy = JSON.stringify([limits.perMinute, limits.perDay, limits.dailyUsage, limits.sharedDailyUsage]);
       const cached = exhausted.get(cacheKey);
       if (cached && cached.until > now && cached.policy === policy && estimate >= cached.estimate) {
         throw new QuotaExceeded(Math.ceil((cached.until - now) / 1000));
