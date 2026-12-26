@@ -191,5 +191,9 @@ it("accepts the short recorded calls for each event class",()=>{
   expect(validCall({...b,extraType:"NO_BALL",totalRuns:1},"No-ball")).toBe(true);
   expect(validCall({...b,extraType:"WIDE",totalRuns:1},"Wide")).toBe(true);
   expect(validCall({...b,totalRuns:0,isWicket:true},"Wicket")).toBe(true);
+  expect(validCall({...b,totalRuns:0},"No Score")).toBe(true);
+  expect(validCall({...b,totalRuns:1},"No Score")).toBe(false);
+  expect(validCall({...b,extraType:"WIDE",totalRuns:1},"No Score")).toBe(false);
+  expect(validCall({...b,totalRuns:0,isWicket:true},"No Score")).toBe(false);
   expect(validCall({...b,extraType:"NO_BALL",totalRuns:1},"Boundary, Run")).toBe(false);
 });

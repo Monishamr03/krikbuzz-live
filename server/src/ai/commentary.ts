@@ -34,7 +34,7 @@ export function validCall(b:Play, line:string) {
   if (b.extraType==="NO_BALL") return value==="no-ball";
   if (b.extraType==="WIDE") return value==="wide";
   if (b.extraType!=="NONE") return false;
-  const aliases = [["dot ball","no runs","no run"],["single","a single"],["two"],["three"],["four"],["five"],["six"]];
+  const aliases = [["dot ball","no runs","no run","no score"],["single","a single"],["two"],["three"],["four"],["five"],["six"]];
   return aliases[b.totalRuns]?.includes(value) || (b.totalRuns>0 && value===outcome(b)+" scored");
 }
 
