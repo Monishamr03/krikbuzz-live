@@ -210,6 +210,30 @@ Added native browser `SpeechRecognition` / `webkitSpeechRecognition` input in `c
 ### Known Limitations
 - Browser speech recognition may misinterpret cricket terminology and depends on vendor-specific browser implementations and online speech services.
 - Live hardware microphone permission-denied, no-speech, and mobile `375px` voice sessions were not manually exercised in this checkpoint.
+
+## Phase 11 | 2026-12-26 | Final Integration & Competition Readiness Audit
+
+Audited `main` at `6d30023` against M1–M7, bonuses 10A–10E, security, DB hygiene, and production readiness. Verdict: **CONDITIONALLY READY FOR DEPLOYMENT** (`276` passing tests, `0` prod vulnerabilities, `0` tracked secrets, `3` temporary `9G Temp Fan` accounts pending approved cleanup, and final Singapore backend + Vercel frontend deployment pending).
+
+## Phase 11B.1 & 11B.2 | 2026-12-26 | Simulator Soak & Genuine AI Commentary Investigation
+
+- **Controlled 3-min simulator soak (local Windows → Neon Singapore, `DEMO_TICK_MS=2000`, `50` WS clients, Redis disabled)**:
+  - **Test A (AI/workers disabled)**: `84` contiguous deliveries (`seq 12684–12767`), `4,200/4,200` WS receipts, `0` Prisma errors, event-loop delay max `34.50 ms`, `4/83` gaps `> 3,000 ms` (max `6,297 ms`, cross-region RTT), readiness `35/36`.
+  - **Test B (mocked AI + real quota, commentary, summary, push)**: `89` contiguous deliveries (`seq 12768–12856`), `4,450/4,450` WS receipts, `0` Prisma errors, event-loop delay max `34.41 ms`, `0/88` gaps `> 3,000 ms` (max `2,984 ms`), readiness `35/36`. Confirmed optional background workers (Phases 10A–10E) do not degrade event-loop delay or simulator cadence.
+- **Controlled 5-min genuine Cloudflare AI commentary test (`DEMO_TICK_MS=2000`, `@cf/ibm-granite/granite-4.0-h-micro`, `30 s` bounded recovery)**:
+  - New deliveries: `134/148` (**`90.5%`**) AI immediately (`3` fallback, `11` pending); `148/160` (**`92.5%`**) AI after 30 s recovery (`4` fallback, `8` pending).
+  - Latency: commentary completion `min 1,406 / avg 3,198 / p50 2,268 / p95 9,876 / max 13,382 ms`; Cloudflare call `min 974 / avg 1,747 / p95 3,013 / max 6,209 ms`.
+  - Quota delta: `+176` requests (`174` reported, `2` failures, `2` exhausted), `8,422` in / `450` out tokens, **`+18.1902` neurons** (`0.1045`/call). Historical backlog (`seq <= 13389`): `3,141` → `3,119` (`22` drained).
+  - Confirmed `9/11` call errors were `AI quota unavailable` (40 RPM pressure at `2,000 ms` = `30` live + `8` recovery = `38` req/min). Keep **`DEMO_TICK_MS=2400`** in production (`33` req/min, `~3,763` neurons/day).
+  - Confirmed all `4/4` new-delivery fallbacks were legal dot balls where Granite returned `"No Score"`, rejected by `validCall()`. Fixed in `e338dc1` (`fix: accept grounded no-score commentary for dot balls`) with regression tests in `server/tests/ai.test.ts`.
+
+## Phase 12 | 2026-12-26 | Final Competition Documentation & DB Hygiene
+
+- Executed approved atomic transactional cleanup deleting exactly `3` temporary `verify-9g-*@example.invalid` `FAN` accounts (`cmy3eppja0000et78x42b69g7`, `cmy3eppv10001et780s5nfuz0`, `cmy3epq190002et7822ln2qfm`) and their `4` `SCORED` predictions (`cmy3eptt80004et78ty9y98e5`, `cmy3famyl0001ettgdk3wqo7m`, `cmy3fancw0003ettgw5tutwb9`, `cmy3fanol0005ettgvuzij1kc`), verified `0` chats and `0` push subscriptions. No genuine users, match history, or pending commentary rows were modified.
+- Windows PWA web app installation manually verified.
+- Created root `README.md` and `ARCHITECTURE.md` with 7 Mermaid diagrams, verified metrics, honest limitations, and clear separation between implemented behavior and proposed 100k-fan scaling improvements.
+- Updated `client/.env.example` (removed unused `VITE_WS_URL`), `docs/DATABASE_SCHEMA.md`, `docs/REQUIREMENTS_CHECKLIST.md`, and `docs/AI_USAGE_LOG.md`.
+- Note: admin password was already rotated previously and was not rotated again. Deployment URLs remain placeholders until final hosting is established.
 | 3383 | Wicket | 51 | 3 | 3569 |
 | 3382 | Two Runs | 47 | 3 | 980 |
 | 3388 | Six Runs | 47 | 3 | 855 |

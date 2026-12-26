@@ -96,16 +96,16 @@ Phase 7B has bounded real-provider checks, automated grounding checks and contro
 - [ ] Meaningful subtle wicket and boundary visual cues (no excessive animation)
 
 ## Required Documentation & Engineering Standards
-- [ ] `AGENTS.md` (done — foundation)
-- [ ] `.gitignore` (done — foundation)
-- [ ] `docs/DATABASE_SCHEMA.md` (done — foundation)
-- [ ] `docs/API_CONTRACTS.md` (done — foundation)
-- [ ] `docs/REQUIREMENTS_CHECKLIST.md` (done — foundation)
-- [ ] `docs/IMPLEMENTATION_PLAN.md` (done — foundation)
-- [ ] `docs/SCHEDULE.md` (done — foundation)
-- [ ] `README.md` (overview, setup, env vars, test logins, feature status, test instructions, AI usage log)
-- [ ] `ARCHITECTURE.md` (diagram, data model, API design, reconnection, AI grounding, security, scaling trade-offs)
-- [ ] `server/.env.example` & `client/.env.example` (no real secrets!)
+- [x] `AGENTS.md` (done — foundation)
+- [x] `.gitignore` (done — foundation)
+- [x] `docs/DATABASE_SCHEMA.md` (updated with Phase 7B–10C tables)
+- [x] `docs/API_CONTRACTS.md` (updated through Phase 10E)
+- [x] `docs/REQUIREMENTS_CHECKLIST.md` (updated through Phase 12)
+- [x] `docs/IMPLEMENTATION_PLAN.md` (done — foundation)
+- [x] `docs/SCHEDULE.md` (done — foundation)
+- [x] `README.md` (overview, setup, env vars, evaluator guide, AI disclosure, verified metrics, limitations)
+- [x] `ARCHITECTURE.md` (Mermaid diagrams, concurrency, recovery, security, PWA, 100k scaling roadmap)
+- [x] `server/.env.example` & `client/.env.example` (no real secrets)
 - [x] Strict TypeScript passes (`tsc --noEmit`) for server & client
 - [ ] Production frontend deployed on Vercel + persistent Node.js backend + managed Postgres
 
@@ -113,5 +113,5 @@ Phase 7B has bounded real-provider checks, automated grounding checks and contro
 - [x] Redis pub/sub across two WebSocket instances (Phase 10B: official `redis` TLS Pub/Sub adapter, separate pub/sub clients, single-writer `ENABLE_SIMULATOR` guard with `409 READ_ONLY_REPLICA`, loop prevention, dedupe, `onReconnect` Postgres replay, truthful `/api/ready` Redis check, verified against real Upstash TLS Redis Singapore)
 - [x] AI innings summary with three highlights (Phase 10A: constrained structured candidate selection + deterministic rendering, additive `InningsSummary` model/migration, separate bounded quota budget, bounded crash-window reconciliation, `GET /api/matches/:id/summaries`, real-time WS `summary` updates, Match Centre & Analytics UI)
 - [x] Push notifications for wickets (Phase 10C: standard Web Push + VAPID, additive `PushSubscription` migration applied to Neon, SSRF HTTPS allowlist without localhost exception, shared-endpoint dedupe, `404`/`410` pruning, browser subscribe/unsubscribe verified, 3 genuine FCM `HTTP 201` responses in `656–753 ms`; actual desktop banner display and click navigation remain unverified)
-- [x] PWA with offline scorecard (Phase 10D: manifest, 192/512/maskable icons, build-generated hashed precache manifest in `sw.js`, offline scorecard banner + last sync timestamp + cycle/seq consistency, offline-disabled predictions/chat/Ask/admin controls, manual offline reload verified at Cycle 254 `#12035` and auto-reconnect into Cycle 255 with WS `HTTP 101` + `Install App` button visible; actual OS app install flow remains untested)
+- [x] PWA with offline scorecard (Phase 10D: manifest, 192/512/maskable icons, build-generated hashed precache manifest in `sw.js`, offline scorecard banner + last sync timestamp + cycle/seq consistency, offline-disabled predictions/chat/Ask/admin controls, manual offline reload verified at Cycle 254 `#12035` and auto-reconnect into Cycle 255 with WS `HTTP 101` + `Install App` button visible; Windows web app installation manually verified)
 - [x] Voice Ask the Match (Phase 10E: native browser `SpeechRecognition` / `webkitSpeechRecognition`, editable transcript review, single-session guard, offline/navigation/logout/unmount cleanup, privacy disclosure; manual UI & grounded/unsupported answer flow confirmed via screenshots, speech misrecognition of cricket terminology documented; live microphone permission/error paths remain unverified manually)

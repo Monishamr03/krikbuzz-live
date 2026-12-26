@@ -1,0 +1,204 @@
+# Krikbuzz Live — The Intelligent Cricket Arena
+
+Real-time cricket match centre built for the **AccioJob India AI Open 2026 — Full Stack Developer Build**. It delivers ball-by-ball live scoring over native WebSockets, atomic next-over predictions with a live leaderboard, AI-moderated fan chat, grounded AI commentary, **Ask the Match**, and five bonus capabilities (**AI innings summaries**, **Redis Pub/Sub multi-instance scaling**, **Web Push wicket alerts**, **installable offline PWA**, and **Voice Ask**).
+
+---
+
+## Problem Statement
+
+Live sports apps often break under real-world conditions: reconnecting clients miss or duplicate events, AI providers stall the score feed or hallucinate statistics, concurrent prediction clicks cause double-scoring, and abusive chat leaks into live streams. **Krikbuzz Live** treats PostgreSQL as the single source of truth, decouples every AI workload from scoring, enforces strict grounding and honest fallback labels, and recovers cleanly from disconnections and restarts.
+
+---
+
+## Feature Highlights
+
+### Mandatory Requirements (M1–M7)
+- **M1 — Authentication & Roles**: Signup/login with `bcrypt` hashing and HS256 JWT (`jose`). Server-enforced `FAN` and `ADMIN` roles; client-supplied `role` values are ignored.
+- **M2 — Persistent Live Feed**: Continuous `demo` match advancing across cycles with a monotonically increasing `seq` persisted in PostgreSQL via atomic transactions (wides, no-balls, wickets, legal-ball overs, run rate).
+- **M3 — Native WebSocket Streaming**: `/ws?matchId=<id>&since=<seq>` with `REPLAYING` buffer, strict ascending replay before live events, heartbeat ping/pong, and automatic reconnection.
+- **M4 — Next-Over Predictions & Leaderboard**: `0-5`, `6-10`, and `11+` buckets locked atomically when an over begins, unique per `(matchId, cycle, userId, innings, over)`, auto-scored on the 6th legal ball (`10` exact / `3` adjacent / `0` miss), and live leaderboard updates.
+- **M5 — Moderated Fan Chat**: Persisted match-specific chat, `5 messages / 10 seconds` rate limit, local abuse filter + AI moderation, HTTP `422` for blocked messages (never stored or broadcast), and fail-closed `503` when moderation is unavailable.
+- **M6 — Grounded AI**: Asynchronous per-ball commentary (never blocks scoring) and grounded **Ask the Match** with strict fact verification, honest `"ai"` vs `"fallback"` labeling, timeouts, and durable PostgreSQL quota accounting.
+- **M7 — Broadcast UI & Quality**: Mobile-first responsive dark stadium UI, `375px` layout hygiene, keyboard accessibility, ARIA live regions, loading/empty/error states, and clear connection status indicators.
+
+### Bonus Features (Phases 10A–10E)
+- **10A — AI Innings Summary**: Constrained structured candidate selection (AI selects & ranks 3 unique highlight IDs + template style; server renders all numbers, names, and match outcomes deterministically) with separate quota budget and bounded restart reconciliation.
+- **10B — Redis Pub/Sub Scaling**: Optional TLS Redis Pub/Sub adapter (`REDIS_URL`) distributing ball, commentary, leaderboard, chat, and summary events across backend instances with single-writer topology (`ENABLE_SIMULATOR=true|false`) and automatic PostgreSQL replay on subscriber reconnect.
+- **10C — Web Push Wicket Alerts**: Standard Web Push + VAPID (`web-push`), SSRF-safe HTTPS endpoint allowlist, shared-endpoint deduplication, and automatic `404`/`410` pruning.
+- **10D — Installable PWA & Offline Scorecard**: Web app manifest, original `192`/`512`/`maskable` icons, build-generated hashed asset precaching in `sw.js`, cycle-consistent public offline snapshot, offline-disabled interactive controls, and auto-reconnection.
+- **10E — Voice Ask**: Native browser `SpeechRecognition` / `webkitSpeechRecognition` populating the editable Ask input (never auto-submits, no audio/transcript persistence, offline/navigation/logout/unmount cleanup).
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React, Vite 7, TypeScript (strict), Tailwind CSS 4 |
+| Backend | Node.js (20+, verified on 22), Express 5, TypeScript (strict), native `ws` |
+| Database | PostgreSQL (Neon Singapore), Prisma ORM 6.19.3 |
+| Auth & Security | `bcrypt`, `jose` (HS256 JWT), `zod`, `express-rate-limit` |
+| AI | Cloudflare Workers AI (`@cf/ibm-granite/granite-4.0-h-micro`), Groq moderation, optional Gemini Ask |
+| Optional Realtime | Official `redis` client (TLS `rediss://` Pub/Sub) |
+| Web Push | `web-push` (VAPID) |
+| Testing | Vitest 5, Supertest |
+
+---
+
+## Local Setup
+
+### Prerequisites
+- Node.js `>= 20` (Node 22 recommended for production parity)
+- PostgreSQL database URL (e.g., Neon Singapore free tier)
+
+> **Windows PowerShell Note**: Default ExecutionPolicy blocks `npm.ps1`. Use `npm.cmd` and `npx.cmd` in PowerShell.
+
+### 1. Install Dependencies
+```bash
+# macOS / Linux
+npm install
+
+# Windows PowerShell
+npm.cmd install
+```
+
+### 2. Configure Environment Variables
+Copy the safe templates (never commit real `.env` files):
+```bash
+cp server/.env.example server/.env
+cp client/.env.example client/.env
+```
+Fill in `DATABASE_URL`, `DIRECT_URL`, and a random 32+ byte `JWT_SECRET` in `server/.env`. Leave AI, Redis, and VAPID variables disabled for a zero-quota local run.
+
+### 3. Generate Prisma Client & Apply Migrations
+```bash
+npm run db:generate          # or npm.cmd on Windows
+npm run db:migrate:deploy
+```
+
+### 4. Seed Demo Match (Optional New DB)
+Set `SEED_ADMIN_PASSWORD` and `SEED_FAN_PASSWORD` in `server/.env` (strong non-default passwords; never hardcoded), then run:
+```bash
+npm run db:seed
+```
+
+---
+
+## Commands
+
+| Task | Command (use `npm.cmd` on Windows) |
+| --- | --- |
+| Run backend + frontend (dev) | `npm run dev` |
+| Run backend only (dev) | `npm run dev:server` |
+| Run frontend only (dev) | `npm run dev:client` |
+| Run all automated tests | `npm test` |
+| Typecheck both workspaces | `npm run typecheck` |
+| Production build (both) | `npm run build` |
+| Start compiled backend | `npm run start --workspace=server` |
+| Preview built frontend (`:4173`) | `npm run preview --workspace=client` |
+| 50-client WS load test | `npm run load:ws` |
+| 2-instance Redis harness | `node server/scripts/verify-two-instance.mjs` *(from `server/`, requires `REDIS_URL`)* |
+
+---
+
+## Environment Variables
+
+### Server (`server/.env`)
+See [server/.env.example](server/.env.example) for full details:
+- **Runtime**: `NODE_ENV`, `PORT` (`4000`), `CORS_ORIGIN`, `TRUST_PROXY`, `DEMO_TICK_MS` (`2400`)
+- **Database**: `DATABASE_URL` (pooled), `DIRECT_URL` (direct for migrations)
+- **Auth**: `JWT_SECRET` (32+ random bytes in production), `JWT_EXPIRES_IN` (`7d`)
+- **AI**: `AI_PROVIDER` (`none`|`groq`|`gemini`), `COMMENTARY_PROVIDER` (`disabled`|`cloudflare`), `ASK_AI_PROVIDER` (`disabled`|`cloudflare`|`gemini`), `SUMMARY_PROVIDER` (`disabled`|`cloudflare`|`gemini`), provider keys/models, `MODERATION_REQUESTS_PER_MINUTE`, `MODERATION_REQUESTS_PER_DAY`
+- **Multi-instance (optional)**: `REDIS_URL` (leave unset for single-instance mode), `ENABLE_SIMULATOR` (`true` on exactly one writer), `INSTANCE_ID`
+- **Web Push (optional)**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:...` or `https://...`)
+
+### Client (`client/.env`)
+See [client/.env.example](client/.env.example):
+- `VITE_API_URL` (e.g., `http://localhost:4000` in dev; backend HTTPS origin in production). WebSocket URL is derived automatically from `VITE_API_URL` (`ws://` or `wss://` + `/ws`).
+
+---
+
+## API & WebSocket Overview
+
+Full schemas are documented in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
+
+- `GET /api/health` → `{"status":"ok"}`
+- `GET /api/ready` → `200 {"status":"ready"}` / `503 {"status":"not_ready"}` (checks DB, simulator freshness, and Redis when enabled)
+- `POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/me`
+- `GET /api/matches` · `GET /api/matches/:id/balls?since=<seq>` · `POST /api/matches/:id/simulate` *(Admin; `409 READ_ONLY_REPLICA` on read-only replicas)*
+- `POST /api/matches/:id/predictions` · `GET /api/matches/:id/predictions/me` · `GET /api/matches/:id/leaderboard`
+- `POST /api/matches/:id/chat` · `GET /api/matches/:id/chat?limit=50`
+- `POST /api/matches/:id/ask`
+- `GET /api/matches/:id/summaries?cycle=<n>`
+- `GET /api/push/config` · `GET /api/push/matches/:id/status` · `POST /api/push/matches/:id/subscribe` · `POST /api/push/matches/:id/unsubscribe`
+- WebSocket: `/ws?matchId=<id>&since=<seq>` (emits `ball`, `commentary`, `leaderboard`, `chat`, `summary`, and `match_state` events)
+
+---
+
+## Evaluator Testing Guide
+
+1. Open the Match Centre (no login required to watch live scores, commentary, run progression, innings summaries, leaderboard, and **Ask the Match**).
+2. Sign up as a fan via **Log in → Sign up** (never attempt to self-assign `ADMIN`; server ignores client-sent roles).
+3. Submit a next-over prediction (`0-5`, `6-10`, `11+`) before the over starts and watch it settle automatically on the 6th legal ball.
+4. Send a normal fan chat message and verify abuse is blocked with HTTP `422` (never broadcast).
+5. Ask a match question (e.g., *"Current run rate?"*) and an unsupported question (e.g., *"Weather tomorrow?"*) via typing or **Voice Ask**.
+6. Disconnect network (DevTools → Offline) and reload the **production build** (`npm run preview --workspace=client`) to verify the cached scorecard banner and automatic reconnection.
+
+---
+
+## AI Grounding, Moderation & Quotas
+
+- **Provider abstraction**: Commentary, Ask, and Innings Summary run behind a shared `AiProvider` / `generation()` layer; Groq moderation runs independently and fails closed (`503` if unavailable, `422` if blocked).
+- **Zero fabricated stats**: Commentary accepts strict short event calls; Ask answers only verified patterns and re-checks wording; Innings Summary uses constrained candidate selection where the AI ranks 3 unique highlight IDs and the server renders all numbers, player names, and match outcomes deterministically.
+- **Honest labeling**: Every AI output is tagged `"ai"`; local deterministic text is always tagged `"fallback"`.
+- **Persistent quotas**: Daily/minute limits live in PostgreSQL (`AiQuotaState`, `AiQuotaDay`) with separate ceilings for commentary (`7,500` neurons/day), Ask (`1,000` neurons/day), and Summary (`500` neurons/day, `100` req/day).
+
+---
+
+## Verified Test & Benchmark Results
+
+- **Automated tests** (`npm.cmd test`): **276 passing** (`228` server across 15 files, `48` client across 10 files).
+- **TypeScript & production builds**: `0` errors across server and client.
+- **Production dependency audit** (`npm.cmd audit --omit=dev --omit=optional`): **`0` vulnerabilities**.
+- **Railway Singapore 2-min live verification** (`DEMO_TICK_MS=2000`, `50` WS clients, mocked AI inference, real Neon PostgreSQL + real quota accounting):
+  - `61` contiguous deliveries, `3,050/3,050` receipts, `0` missing/duplicate/unordered, `0` Prisma errors.
+  - Server-side publication interval: min `1,660 ms`, avg `1,996 ms`, p95 `2,018 ms`, max `2,135 ms` (`0/70` deadline violations).
+  - Readiness: `24/24` (`100%`) returned `200 ready`.
+- **Upstash TLS Redis Singapore 2-instance verification** (`25 s`, `2` processes, `50` WS clients, AI disabled):
+  - `550/550` ball receipts, `0` missing/duplicate/unordered; synthetic 5-event propagation `110–131 ms`; real Neon replay verified.
+- **Live FCM Web Push acceptance**: 3 genuine wicket deliveries accepted with `HTTP 201` (`656–753 ms`).
+- **Manual PWA offline & Windows installation verification**: Styled offline reload confirmed at Cycle `254` `#12035` with auto-reconnect into Cycle `255` (`WS 101`); Windows web app installation manually verified.
+- **Controlled 3-min simulator soak (Tests A & B, `DEMO_TICK_MS=2000`, `50` WS clients, local Windows → Neon)**:
+  - Test A (AI/workers disabled): `84` deliveries, `4,200/4,200` receipts, `0` Prisma errors, event-loop delay max `34.50 ms`, `4/83` gaps `> 3,000 ms` (cross-region RTT).
+  - Test B (mocked AI + real quota, commentary, summary, push): `89` deliveries, `4,450/4,450` receipts, `0` Prisma errors, event-loop delay max `34.41 ms`, **`0/88`** gaps `> 3,000 ms` (confirming optional workers do not interfere with the simulator).
+- **5-minute genuine Cloudflare AI commentary test (`DEMO_TICK_MS=2000`, `@cf/ibm-granite/granite-4.0-h-micro`)**:
+  - New deliveries: **`90.5%`** genuine AI immediately (`134/148`), **`92.5%`** after `30 s` recovery (`148/160`), `+18.1902` neurons (`0.1045`/call), `22` historical backlog rows drained (`3,119` remaining).
+  - Dot-ball validation fix (`e338dc1`): accepts `"No Score"` strictly for legal dot balls (all `4/4` new-delivery fallbacks in the 5-min test were dot balls rejected for returning `"No Score"`).
+  - Production recommendation: keep **`DEMO_TICK_MS=2400`** (`~33` req/min incl. recovery, leaving `7` RPM headroom under the `40` RPM cap and `~3,763` neurons/day vs `7,500` budget).
+
+---
+
+## Known Limitations & Trade-Offs
+
+- **Continuous AI commentary coverage**: Not demonstrated for 24/7 genuine AI output across every ball; free-tier quotas and transient provider errors fall back honestly to deterministic templates.
+- **Production simulator cadence**: Guaranteed sub-3-second publication depends on co-locating the backend in Singapore with Neon Singapore (cross-region local runs from India experienced occasional RTT spikes).
+- **Public WebSocket receipt latency**: Measured client receipt over public `wss://` was not clock-synchronized end-to-end; loopback tests measured `<= 6 ms` max receipt latency.
+- **Push desktop display**: FCM `HTTP 201` acceptance is verified; actual OS desktop banner display and notification-click navigation remain unverified manually.
+- **Multi-instance Redis**: Single-writer topology with **no automatic leader election** and **per-process rate limiting** (no distributed rate limiter). Upstash free tier (`500k` commands/month) is sufficient for testing, not continuous 24/7 `2400 ms` publishing.
+- **Summary reconciliation**: Missing-job startup reconciliation checks only the current and immediately preceding cycle.
+- **Voice Ask**: Relies on browser vendor speech services and may misrecognize cricket terminology.
+- **100k concurrent fans**: Not load-tested; scaling roadmap is documented in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## Deployment (Placeholders — Pending Production Launch)
+
+- **Backend**: `<RAILWAY_SINGAPORE_URL>` (single replica, `ENABLE_SIMULATOR=true`, `REDIS_URL` unset for single-instance, `NODE_ENV=production`)
+- **Frontend**: `<VERCEL_FRONTEND_URL>` (Vercel, `VITE_API_URL=<RAILWAY_SINGAPORE_URL>`)
+- **Database**: Neon PostgreSQL (`ap-southeast-1`)
+
+---
+
+## AI Assistance Disclosure
+
+AI coding assistants were used during development and review. All decisions, experiments, real measurements, and limitations are logged transparently in [docs/AI_USAGE_LOG.md](docs/AI_USAGE_LOG.md).

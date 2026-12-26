@@ -320,3 +320,14 @@ model ChatMessage {
 | Locking prediction right as over starts | Request checks "over 3 hasn't started" 1ms before ball 1 of over 3 commits | Inside the prediction transaction, acquire row-level lock on `Match` (`SELECT ... FOR UPDATE` via `$queryRaw`) so ball commit and prediction submit serialize cleanly per match. |
 | Scoring predictions when over completes | Double-scoring an over awards 20 points instead of 10 | Inside the same transaction that commits the 6th legal ball of an over, query `WHERE status = 'OPEN'`, compute exact total runs for `(matchId, cycle, innings, over)` from `Ball` rows, and update rows to `status = 'SCORED'`. |
 | Leaderboard aggregation | Stale points or wrong tie order | Indexed SQL `GROUP BY userId` over `Prediction WHERE matchId = ? AND status = 'SCORED'`, ordered by `totalPoints DESC, exactHits DESC, userName ASC`. |
+
+---
+
+## 5. Additive Phase 7B–10C Tables (Implemented & Applied on Neon)
+
+The live Prisma schema ([server/prisma/schema.prisma](../server/prisma/schema.prisma)) includes four additive migrations beyond the initial blueprint:
+
+- **`AiQuotaState`** *(Phase 7B — `20261225000000_ai_reliability`)*: Tracks per-provider rolling recent call timestamps (`recent` JSON) and durable upstream `cooldownUntil` timestamps.
+- **`AiQuotaDay`** *(Phase 7B)*: Composite PK `(provider, task, day)` tracking daily `requests`, `estimatedUsage`, `reportedInput`, `reportedOutput`, `reportedCalls`, `failures`, `exhausted`, `approvals`, and `rejections`. Separate tasks: `commentary`, `ask`, `moderation`, and `summary`.
+- **`InningsSummary`** *(Phase 10A — `20261226000000_innings_summary`)*: Stores grounded 3-highlight summaries with `@@unique([matchId, cycle, innings])`, `source` (`PENDING` | `AI` | `FALLBACK`), `headline`, `highlights` (JSON), authoritative `facts` (JSON), `asOfSeq`, `attempts`, and `retryAt` lease column.
+- **`PushSubscription`** *(Phase 10C — `20261226010000_push_subscriptions`)*: Stores authenticated Web Push subscriptions linked to `User` and `Match` with `@@unique([userId, matchId, endpoint])`, `endpoint`, `p256dh`, and `auth`, plus indexes on `matchId` and `endpoint`.
