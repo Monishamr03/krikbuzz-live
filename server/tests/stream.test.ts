@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { env } from "../src/config/env.js";
-import { attachStream } from "../src/realtime/stream.js";
+import { attachStream, serializeCommentary } from "../src/realtime/stream.js";
 import type { DeliveryEvent } from "../src/modules/matches/service.js";
 
 const db = vi.hoisted(() => ({
@@ -232,6 +232,20 @@ it("bounds concurrent replay and serves 50 simultaneous clients before rejecting
   } finally {
     release();
     [env.WS_MAX_CONNECTIONS, env.WS_MAX_REPLAYS] = previous;
+  }
+});
+
+it("caches serialized commentary frames per event object", () => {
+  const spy = vi.spyOn(JSON, "stringify");
+  try {
+    const event = { type: "commentary" as const, matchId: "demo", seq: 42, text: "Single", source: "ai" as const };
+    const first = serializeCommentary(event);
+    const second = serializeCommentary(event);
+    expect(second).toBe(first);
+    expect(JSON.parse(first)).toEqual(event);
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
   }
 });
 

@@ -15,6 +15,7 @@ describe("GET /api/health", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toMatch(/application\/json/);
+    expect(Number(res.headers["x-server-time-ms"])).toBeGreaterThan(1_700_000_000_000);
     expect(res.body).toEqual({ status: "ok" });
   });
 

@@ -31,14 +31,14 @@ export function createApp(provider:AiProvider = createProvider(), ready = create
     cors({
       origin: env.corsOrigins,
       credentials: true,
-      exposedHeaders: ["Retry-After"],
+      exposedHeaders: ["Retry-After", "X-Server-Time-Ms"],
     })
   );
   app.use(express.json({ limit: "64kb" }));
 
   // Required contract: GET /api/health -> {"status":"ok"}
   app.get("/api/health", (_req: Request, res: Response) => {
-    res.status(200).json({ status: "ok" });
+    res.set("X-Server-Time-Ms", String(Date.now())).status(200).json({ status: "ok" });
   });
   app.get("/api/ready", async (_req, res) => {
     const available = await ready();

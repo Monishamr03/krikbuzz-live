@@ -1,4 +1,4 @@
-import { onCommentary } from "../ai/commentary.js";
+import { onCommentary, type Commentary } from "../ai/commentary.js";
 import { onSummary } from "../ai/summary.js";
 import { onChat } from "../modules/chat/router.js";
 import { ipKeyGenerator } from "express-rate-limit";
@@ -25,8 +25,17 @@ function frame(event: DeliveryEvent) {
   if (cached) return cached;
   const { ball, match, matchId, type } = event;
   const { currentInnings, currentOver, targetRuns, nextOpenOver } = match;
-  const data = JSON.stringify({ type, matchId, ...ball, currentInnings, currentOver, targetRuns, nextOpenOver, match });
+  const publishedAtMs = Date.now();
+  const data = JSON.stringify({ type, matchId, ...ball, currentInnings, currentOver, targetRuns, nextOpenOver, match, publishedAtMs });
   frames.set(event, data);
+  return data;
+}
+const commentaryFrames = new WeakMap<Commentary, string>();
+export function serializeCommentary(event: Commentary) {
+  const cached = commentaryFrames.get(event);
+  if (cached) return cached;
+  const data = JSON.stringify(event);
+  commentaryFrames.set(event, data);
   return data;
 }
 
@@ -105,7 +114,7 @@ export function attachStream(server: Server, heartbeatMs = 30000, maxBytes = 102
     }
     socket.once("close",subCommentary(event=>{
       if (!open() || event.matchId!==id) return;
-      const data = JSON.stringify(event);
+      const data = serializeCommentary(event);
       if (event.seq<=cursor) sendUpdate(data);
       else updates.set(event.seq,data);
       if (updates.size>512) socket.close(1013,"Commentary overflow");
