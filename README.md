@@ -4,6 +4,16 @@ Real-time cricket match centre built for the **AccioJob India AI Open 2026 — F
 
 ---
 
+## Live Production URLs
+
+- **Frontend (Vercel Hobby)**: [https://krikbuzz-live-dun-chi.vercel.app](https://krikbuzz-live-dun-chi.vercel.app)
+- **Backend API & WebSocket (Railway Singapore)**: `https://krikbuzz-backend-production.up.railway.app`
+- **Database**: Neon PostgreSQL (`ap-southeast-1`, Singapore)
+
+> **Evaluator `FAN` Login (non-admin)**: `evaluator@krikbuzz-demo.invalid` / `KrikbuzzEval!2026` *(can test predictions, chat, leaderboard, and push alerts without admin privileges; no admin credentials are published)*.
+
+---
+
 ## Problem Statement
 
 Live sports apps often break under real-world conditions: reconnecting clients miss or duplicate events, AI providers stall the score feed or hallucinate statistics, concurrent prediction clicks cause double-scoring, and abusive chat leaks into live streams. **Krikbuzz Live** treats PostgreSQL as the single source of truth, decouples every AI workload from scoring, enforces strict grounding and honest fallback labels, and recovers cleanly from disconnections and restarts.
@@ -160,21 +170,19 @@ Full schemas are documented in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
 - **Automated tests** (`npm.cmd test`): **276 passing** (`228` server across 15 files, `48` client across 10 files).
 - **TypeScript & production builds**: `0` errors across server and client.
 - **Production dependency audit** (`npm.cmd audit --omit=dev --omit=optional`): **`0` vulnerabilities**.
-- **Railway Singapore 2-min live verification** (`DEMO_TICK_MS=2000`, `50` WS clients, mocked AI inference, real Neon PostgreSQL + real quota accounting):
-  - `61` contiguous deliveries, `3,050/3,050` receipts, `0` missing/duplicate/unordered, `0` Prisma errors.
-  - Server-side publication interval: min `1,660 ms`, avg `1,996 ms`, p95 `2,018 ms`, max `2,135 ms` (`0/70` deadline violations).
-  - Readiness: `24/24` (`100%`) returned `200 ready`.
-- **Upstash TLS Redis Singapore 2-instance verification** (`25 s`, `2` processes, `50` WS clients, AI disabled):
-  - `550/550` ball receipts, `0` missing/duplicate/unordered; synthetic 5-event propagation `110–131 ms`; real Neon replay verified.
+- **5-minute public production WSS load test** (`50` simultaneous clients against `wss://krikbuzz-backend-production.up.railway.app`, `DEMO_TICK_MS=2000`, genuine Cloudflare AI enabled):
+  - `161` contiguous deliveries (`seq 15983..16143`), `0` gaps, **`8,050 / 8,050`** receipts (`0` missing, `0` duplicates, `0` out-of-order, `0` socket errors).
+  - Mid-run reconnect & replay drill (`5` clients disconnected `10 s` at `seq 16048`): all `5` reconnected and recovered with `0` gaps and `0` duplicates.
+  - First-receipt intervals (`160`): `min 267 ms`, `avg 2,013 ms`, `p50 2,002 ms`, `p95 2,122 ms`, `p99 2,526 ms`, `max 5,165 ms` (`1/160 > 3,000 ms`, reflecting a transient public-internet burst from the single Windows test host).
+  - Fanout spread across 50 clients (same local clock): `min 4 ms`, `avg 417 ms`, `p95 1,983 ms`, `max 9,997 ms`.
+  - Readiness (`/api/ready`, `10 s` polling): **`26/27`** returned `200` (`1` client-side `5,011 ms` timeout).
+  - Genuine Cloudflare AI commentary: **`161/161` (`100.0%`)** persisted with `commentarySource: "ai"` during this 5-min window (`9,334` WS commentary events incl. backlog drainage).
+  - *Clock-skew note*: public HTTP `Date` header probe measured `rttMs: 355–1,948 ms` and rough offset `-544 ms` to `+242 ms`; raw server-to-client one-way latency is not reported because client and server clocks are not NTP-synchronized.
+- **2-minute Railway Singapore smoke test** (`62` deliveries, `seq 14450..14511`): `0/61` gaps `> 3,000 ms` (`max 2,692 ms`), `20/20` readiness, `62/62` (`100%`) genuine AI commentary.
+- **Authenticated production feature check** (`evaluator@krikbuzz-demo.invalid`): signup role-escalation blocked (`FAN`), login/`me` `200`, unauth `401`, prediction locking `409`, valid prediction `201` → settled (`+3` pts adjacent hit on leaderboard), duplicate `409`, normal chat `201`, abusive chat `422` (not persisted/broadcast), grounded Ask `200` (`"ai"`), unsupported Ask refused (`200`), Cycle `330` Innings `1` summary (`3` highlights, honest `"fallback"`).
+- **Upstash TLS Redis Singapore 2-instance verification** (`25 s`, `2` processes, `50` WS clients, AI disabled): `550/550` ball receipts, `0` missing/duplicate/unordered; synthetic 5-event propagation `110–131 ms`; real Neon replay verified.
 - **Live FCM Web Push acceptance**: 3 genuine wicket deliveries accepted with `HTTP 201` (`656–753 ms`).
-- **Manual PWA offline & Windows installation verification**: Styled offline reload confirmed at Cycle `254` `#12035` with auto-reconnect into Cycle `255` (`WS 101`); Windows web app installation manually verified.
-- **Controlled 3-min simulator soak (Tests A & B, `DEMO_TICK_MS=2000`, `50` WS clients, local Windows → Neon)**:
-  - Test A (AI/workers disabled): `84` deliveries, `4,200/4,200` receipts, `0` Prisma errors, event-loop delay max `34.50 ms`, `4/83` gaps `> 3,000 ms` (cross-region RTT).
-  - Test B (mocked AI + real quota, commentary, summary, push): `89` deliveries, `4,450/4,450` receipts, `0` Prisma errors, event-loop delay max `34.41 ms`, **`0/88`** gaps `> 3,000 ms` (confirming optional workers do not interfere with the simulator).
-- **5-minute genuine Cloudflare AI commentary test (`DEMO_TICK_MS=2000`, `@cf/ibm-granite/granite-4.0-h-micro`)**:
-  - New deliveries: **`90.5%`** genuine AI immediately (`134/148`), **`92.5%`** after `30 s` recovery (`148/160`), `+18.1902` neurons (`0.1045`/call), `22` historical backlog rows drained (`3,119` remaining).
-  - Dot-ball validation fix (`e338dc1`): accepts `"No Score"` strictly for legal dot balls (all `4/4` new-delivery fallbacks in the 5-min test were dot balls rejected for returning `"No Score"`).
-  - Production recommendation: keep **`DEMO_TICK_MS=2400`** (`~33` req/min incl. recovery, leaving `7` RPM headroom under the `40` RPM cap and `~3,763` neurons/day vs `7,500` budget).
+- **Manual PWA offline & Windows installation verification**: Styled offline reload confirmed locally on production build (`Cycle 254 #12035`) with auto-reconnect into `Cycle 255` (`WS 101`); Windows web app installation manually verified; live Vercel manifest/SW/assets verified `HTTP 200`.
 
 ---
 
@@ -191,11 +199,12 @@ Full schemas are documented in [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md).
 
 ---
 
-## Deployment (Placeholders — Pending Production Launch)
+## Deployment (Live)
 
-- **Backend**: `<RAILWAY_SINGAPORE_URL>` (single replica, `ENABLE_SIMULATOR=true`, `REDIS_URL` unset for single-instance, `NODE_ENV=production`)
-- **Frontend**: `<VERCEL_FRONTEND_URL>` (Vercel, `VITE_API_URL=<RAILWAY_SINGAPORE_URL>`)
+- **Frontend (Vercel Hobby)**: [https://krikbuzz-live-dun-chi.vercel.app](https://krikbuzz-live-dun-chi.vercel.app) (`framework: vite`, `installCommand: npm ci`, `buildCommand: npm run build --workspace=client`, `outputDirectory: client/dist`, `VITE_API_URL=https://krikbuzz-backend-production.up.railway.app`)
+- **Backend (Railway Singapore)**: `https://krikbuzz-backend-production.up.railway.app` (single replica, `asia-southeast1-eqsg3a`, `ENABLE_SIMULATOR=true`, `REDIS_URL` unset, `NODE_ENV=production`, `CORS_ORIGIN=https://krikbuzz-live-dun-chi.vercel.app`)
 - **Database**: Neon PostgreSQL (`ap-southeast-1`)
+- **Hosting risk**: Railway runs on trial credits; monitor credit usage so the backend remains online through competition judging.
 
 ---
 

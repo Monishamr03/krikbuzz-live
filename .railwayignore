@@ -1,0 +1,36 @@
+# Dependencies & build artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+out/
+.vite/
+.vercel/
+coverage/
+*.tsbuildinfo
+
+# Secrets & local env files (never upload)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.cert
+secrets/
+
+# Unrelated & temporary files
+.git/
+design-reference.png
+logs/
+*.log
+*.tmp
+tmp/
+server/scripts/
+client/src/
+client/public/
+docs/
+*.md

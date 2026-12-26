@@ -227,6 +227,14 @@ Audited `main` at `6d30023` against M1–M7, bonuses 10A–10E, security, DB hyg
   - Confirmed `9/11` call errors were `AI quota unavailable` (40 RPM pressure at `2,000 ms` = `30` live + `8` recovery = `38` req/min). Keep **`DEMO_TICK_MS=2400`** in production (`33` req/min, `~3,763` neurons/day).
   - Confirmed all `4/4` new-delivery fallbacks were legal dot balls where Granite returned `"No Score"`, rejected by `validCall()`. Fixed in `e338dc1` (`fix: accept grounded no-score commentary for dot balls`) with regression tests in `server/tests/ai.test.ts`.
 
+## Phase 13 | 2026-12-26 | Production Deployment & Acceptance Testing
+
+- **Live deployments**: Backend on Railway Singapore (`https://krikbuzz-backend-production.up.railway.app`, deployment `d16fb748-09b7-4790-a29c-98e851ba363c`, `Node.js 22.24.0`, `1` replica, `REDIS_URL` unset, exact `CORS_ORIGIN=https://krikbuzz-live-dun-chi.vercel.app`). Frontend on Vercel Hobby (`https://krikbuzz-live-dun-chi.vercel.app`, deployment `dpl_2T3iTRNFDmmbx9qXX5ozVuYjo2x4`).
+- **5-min 50-client public WSS load test** (`DEMO_TICK_MS=2000`, genuine Cloudflare AI): `161` contiguous deliveries (`seq 15983..16143`), `8,050/8,050` receipts (`0` missing/duplicate/unordered/errors), `5/5` mid-run reconnect & replay recovery, `firstReceiptIntervalsMs` `min 267 / avg 2,013 / p50 2,002 / p95 2,122 / p99 2,526 / max 5,165 ms` (`1/160 > 3,000 ms`), `26/27` readiness (`1` client-side `5,011 ms` timeout), `161/161` (`100%`) genuine AI commentary persisted.
+- **Authenticated production verification** (`evaluator@krikbuzz-demo.invalid`): role escalation blocked (`FAN`), prediction lock `409`, valid prediction `201` settled (`+3` pts adjacent hit), duplicate `409`, normal chat `201`, abusive chat `422` (not persisted), grounded Ask `200` (`"ai"`), unsupported Ask refused, Cycle `330` Innings `1` summary (`3` highlights, honest `"fallback"`).
+- **Empty `h1` check**: Confirmed `<h1 id="arena-title" className="sr-only">The Intelligent Cricket Arena</h1>` in `client/src/Arena.tsx` is intentionally screen-reader-only; no code change or redeploy needed.
+- **Config files finalized**: Added `.railwayignore`, `.vercelignore`, and `vercel.json`; kept `.env.local` ignored in `.gitignore` without overriding `!.env.example`.
+
 ## Phase 12 | 2026-12-26 | Final Competition Documentation & DB Hygiene
 
 - Executed approved atomic transactional cleanup deleting exactly `3` temporary `verify-9g-*@example.invalid` `FAN` accounts (`cmy3eppja0000et78x42b69g7`, `cmy3eppv10001et780s5nfuz0`, `cmy3epq190002et7822ln2qfm`) and their `4` `SCORED` predictions (`cmy3eptt80004et78ty9y98e5`, `cmy3famyl0001ettgdk3wqo7m`, `cmy3fancw0003ettgw5tutwb9`, `cmy3fanol0005ettgvuzij1kc`), verified `0` chats and `0` push subscriptions. No genuine users, match history, or pending commentary rows were modified.

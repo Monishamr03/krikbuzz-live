@@ -54,3 +54,6 @@ desktop.ini
 *.sqlite3
 *.dump
 *.sql.bak
+
+# Vercel local metadata
+.env.local
