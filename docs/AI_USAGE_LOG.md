@@ -182,6 +182,22 @@ Added standard Web Push (`web-push` with VAPID, named ESM imports `{ setVapidDet
 - **Shared-browser subscription behavior**: Logout does not automatically unsubscribe the shared browser endpoint; dispatch deduplicates by `endpoint` so shared browsers receive at most one alert per wicket.
 - **Process-local deduplication**: Wicket `seq` deduplication (`256` recent IDs) is kept in process memory on the single writer instance.
 - **Dispatch cap**: Queries up to `256` subscriptions per match per wicket (`take: 256`).
+
+## Phase 10D | 2026-12-26 | Installable PWA with Offline Scorecard Support
+
+Added `manifest.webmanifest`, original `192x192` / `512x512` / `maskable` PNG icons, `InstallApp.tsx`, `offline.ts`, production-only SW registration in `main.tsx`, offline-disabled `<fieldset>` guards around predictions/chat/Ask/admin controls, and `preview.proxy` in `vite.config.ts`. Extended `client/public/sw.js` with bounded versioned shell caching (`krikbuzz-shell-*`) while preserving all Phase 10C `push` and `notificationclick` handlers and excluding all non-`GET`, cross-origin, `/api/*`, and `/ws*` requests.
+
+### Precaching Bug Caught & Fixed
+- Manual offline reload initially failed to serve `index-D4MEPIMX.css` because first-visit assets downloaded before SW activation. Added a build-aware `krikbuzzPrecache()` Vite plugin generating a SHA-256 `CACHE_VERSION` (`be21b4165ac6`) and precaching all emitted hashed `/assets/*` JS, CSS, and media files on `install`.
+
+### Verification Results
+- **Manual production offline reload (`http://localhost:4173`)**: Confirmed fully styled offline scorecard with stadium background, `Offline — Cached Scorecard` banner, cached timestamp, Cycle `254`, delivery `#12035`, automatic online reconnection and recovery into Cycle `255` with WebSocket `HTTP 101`, live updates, and `Install App` button visibility.
+- **Browser subagent (`375×812`)**: Verified `Connected` state, zero console/CORS errors (with `CORS_ORIGIN` including `http://localhost:4173`), live updates (`#11910` → `#11919`), and `0` overflowing elements.
+- **Automated tests**: `272` passing (`228` server across 15 files, `44` client across 10 files), both TypeScript checks, production builds, and `node --check` on `sw.js` passing.
+
+### Known Limitations
+- Actual OS-level PWA installation flow (`Install App` prompt completion) was not executed manually.
+- Browser cache storage and `localStorage` were verified by code/static/unit checks; direct `page.evaluate` inspection was unavailable in the sandboxed browser tool.
 | 3383 | Wicket | 51 | 3 | 3569 |
 | 3382 | Two Runs | 47 | 3 | 980 |
 | 3388 | Six Runs | 47 | 3 | 855 |

@@ -453,3 +453,34 @@ main { background: var(--bg); color: var(--text); }
   color: #90cdf4;
   text-decoration: underline;
 }
+
+/* Phase 10D: Install App & Offline Scorecard */
+.install-btn {
+  font-size: .72rem;
+  font-weight: 700;
+  padding: .26rem .62rem;
+  border-radius: 999px;
+  border: 1px solid #2f855a;
+  background: rgba(22, 101, 52, .35);
+  color: #9ae6b4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.offline-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .75rem;
+  padding: .55rem .85rem;
+  margin-bottom: .6rem;
+  border-radius: .5rem;
+  border: 1px solid #b7791f;
+  background: rgba(146, 64, 14, .28);
+  color: #fbd38d;
+  font-size: .8rem;
+}
+.offline-banner strong {
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  font-size: .72rem;
+}

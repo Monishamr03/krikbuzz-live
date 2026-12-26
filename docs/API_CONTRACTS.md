@@ -540,3 +540,9 @@ The earlier pending-only description was for Phase 3. No URL, authentication rul
 - `POST /api/push/matches/:id/unsubscribe` *(Auth required, rate-limited 20/min)* deletes only subscriptions owned by the authenticated user for the given match and endpoint.
 - Notifications trigger strictly on committed wicket deliveries (`isWicket === true`) on the single writer instance (`ENABLE_SIMULATOR=true`), never during replay/reconnect. Expired endpoints returning HTTP `404` or `410` are pruned automatically.
 - Dispatch deduplicates subscriptions by `endpoint` (shared browser receives at most one alert per wicket across accounts), uses process-local `seq` deduplication (`256` recent IDs), and caps queries at `256` subscriptions per match per wicket.
+
+## Phase 10D installable PWA & offline scorecard
+
+- `client/public/manifest.webmanifest` defines `Krikbuzz Live` (`short_name: "Krikbuzz"`, `display: "standalone"`, `192x192`, `512x512`, and `maskable` icons).
+- A Vite build plugin (`krikbuzzPrecache` in `client/vite.config.ts`) injects all emitted hashed `/assets/*` JS, CSS, and media files into `dist/sw.js` with a deterministic SHA-256 `CACHE_VERSION`, preserving all Phase 10C `push` and `notificationclick` handlers and excluding all non-`GET`, cross-origin, `/api/*`, and `/ws*` requests.
+- `client/src/offline.ts` persists only the latest public synchronized match snapshot (`match` + cycle-consistent `balls` + `syncedAt`) in `localStorage` (`krikbuzz:offline-snapshot:v1`). Never caches JWTs, credentials, private predictions, or authenticated API responses.

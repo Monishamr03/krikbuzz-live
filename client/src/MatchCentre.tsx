@@ -9,6 +9,7 @@ import Arena, { ballTone, Indicator } from "./Arena";
 import Scorecard from "./Scorecard";
 import InningsSummary from "./InningsSummary";
 import PushAlerts from "./PushAlerts";
+import { formatSyncTime, loadOfflineSnapshot, saveOfflineSnapshot } from "./offline";
 import "./match.css";
 
 const endpoint = base + "/api/matches";
@@ -55,6 +56,8 @@ export default function MatchCentre({ view, session, onStatus }: {
   view: View; session: Session | null; onStatus: (value: Status) => void;
 }) {
   const [data, setData] = useState<Snapshot>();
+  const [syncedAt, setSyncedAt] = useState<string>();
+  const [isCachedFallback, setIsCachedFallback] = useState(false);
   const [status, setStatus] = useState<Status>("Connecting");
   const [sync, setSync] = useState<{ rows?: Standing[] }>({});
   const [liveSummary, setLiveSummary] = useState<InningsSummaryData>();
@@ -68,7 +71,38 @@ export default function MatchCentre({ view, session, onStatus }: {
     setHighlightSeq(lastLiveSeq.current === liveSeq ? undefined : liveSeq);
     lastLiveSeq.current = liveSeq;
   }, [view, liveSeq]);
-  useEffect(() => followDemo(setData, value => { setStatus(value); onStatus(value); }, rows => setSync({ rows }), chat.merge, setLiveSummary), [chat.merge, onStatus, retryKey]);
+  useEffect(() => {
+    const cached = loadOfflineSnapshot();
+    if (cached && !navigator.onLine) {
+      setData({ match: cached.match, balls: cached.balls });
+      setSyncedAt(cached.syncedAt);
+      setIsCachedFallback(true);
+    }
+    return followDemo(
+      (snapshot) => {
+        setData(snapshot);
+        setIsCachedFallback(false);
+        const now = new Date();
+        setSyncedAt(now.toISOString());
+        saveOfflineSnapshot(snapshot, now);
+      },
+      (value) => {
+        setStatus(value);
+        onStatus(value);
+        if (value === "Offline") {
+          const fallback = loadOfflineSnapshot();
+          if (fallback) {
+            setData((prev) => prev ?? { match: fallback.match, balls: fallback.balls });
+            setSyncedAt((prev) => prev ?? fallback.syncedAt);
+            setIsCachedFallback(true);
+          }
+        }
+      },
+      rows => setSync({ rows }),
+      chat.merge,
+      setLiveSummary,
+    );
+  }, [chat.merge, onStatus, retryKey]);
   if (!data) return <div className="centre initial-state" role={status === "Connecting" ? "status" : "alert"}>
     <p>{status === "Connecting" ? "Loading match centre…"
       : status === "Offline" ? "You are offline. Check your connection to load the live match."
@@ -78,7 +112,15 @@ export default function MatchCentre({ view, session, onStatus }: {
   const { match: m, balls } = data;
   const pursuit = chase(m);
   const showChat = overview || view === "fan-zone";
-  return <div className="centre" data-view={view}>
+  const offline = status === "Offline" || isCachedFallback;
+  return <div className="centre" data-view={view} data-offline={offline || undefined}>
+    {offline && <div className="offline-banner" role="status">
+      <strong>Offline — Cached Scorecard</strong>
+      <span>
+        Showing last synchronized snapshot{syncedAt ? ` from ${formatSyncTime(syncedAt)}` : ""} (Cycle {m.cycle}, #{m.lastSeq}).
+        Live updates, predictions, chat, and Ask resume automatically when online.
+      </span>
+    </div>}
     {overview ? <Arena match={m} balls={balls} status={status} liveSeq={highlightSeq}/>
       : <CompactScore match={m} status={status}/>}
     {!overview && <h1 className="view-heading">{matchViews.find(tab => tab.id === view)?.label}</h1>}
@@ -88,13 +130,23 @@ export default function MatchCentre({ view, session, onStatus }: {
         <Scorecard balls={balls} match={m} overview={overview}/>
         <InningsSummary matchId={m.id} cycle={m.cycle} liveSummary={liveSummary}/>
       </div>
-      <div className="assistant-panel" hidden={!overview && view !== "ask"}><Ask chasing={!!pursuit}/></div>
-      {session?.user.role === "ADMIN" && <div className="admin-panel" hidden={!overview}><Controls token={session.token}/></div>}
-      <Predictions key={session?.user.id ?? "guest"} match={m} session={session} sync={sync} status={status}
-        showPicks={overview || view === "predictions"} showLeaderboard={showChat || view === "predictions"}>
-        <div className="fan-zone-chat" hidden={!showChat}><Chat session={session} status={status} {...chat}
-          visible={showChat}/></div>
-      </Predictions>
+      <div className="assistant-panel" hidden={!overview && view !== "ask"}>
+        <fieldset className="offline-guard" disabled={offline} style={{ border: 0, margin: 0, padding: 0, display: "contents" }}>
+          <Ask chasing={!!pursuit}/>
+        </fieldset>
+      </div>
+      {session?.user.role === "ADMIN" && <div className="admin-panel" hidden={!overview}>
+        <fieldset className="offline-guard" disabled={offline} style={{ border: 0, margin: 0, padding: 0, display: "contents" }}>
+          <Controls token={session.token}/>
+        </fieldset>
+      </div>}
+      <fieldset className="offline-guard" disabled={offline} style={{ border: 0, margin: 0, padding: 0, display: "contents" }}>
+        <Predictions key={session?.user.id ?? "guest"} match={m} session={session} sync={sync} status={status}
+          showPicks={overview || view === "predictions"} showLeaderboard={showChat || view === "predictions"}>
+          <div className="fan-zone-chat" hidden={!showChat}><Chat session={session} status={status} {...chat}
+            visible={showChat}/></div>
+        </Predictions>
+      </fieldset>
     </div>
     <footer className="match-footer">
       <PushAlerts matchId={m.id} session={session}/>

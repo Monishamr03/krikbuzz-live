@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { authenticate, expiresAt, storageKey, validate, type Session } from "./auth";
 
 import { Brand } from "./Identity";
+import InstallApp from "./InstallApp";
 import type { Status } from "./stream";
 import MatchCentre, { matchViews } from "./MatchCentre";
 
@@ -102,6 +103,7 @@ export default function App() {
           <a key={id} href={hash} aria-current={id === matchView ? "page" : undefined}>{label}</a>)}
       </nav>}
       {viewing && <span className="connection" role="status" data-status={connection}>{connection === "Live" ? "Connected" : connection}</span>}
+      <InstallApp />
       <nav className="account-nav" aria-label="Account">
         {!viewing && <a href="#match">Match centre</a>}
         {viewing && (session ? <><a href="#account">Account</a><button onClick={() => logout()}>Log out</button></>
