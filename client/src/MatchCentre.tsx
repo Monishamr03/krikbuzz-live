@@ -132,7 +132,7 @@ export default function MatchCentre({ view, session, onStatus }: {
       </div>
       <div className="assistant-panel" hidden={!overview && view !== "ask"}>
         <fieldset className="offline-guard" disabled={offline} style={{ border: 0, margin: 0, padding: 0, display: "contents" }}>
-          <Ask chasing={!!pursuit}/>
+          <Ask chasing={!!pursuit} offline={offline}/>
         </fieldset>
       </div>
       {session?.user.role === "ADMIN" && <div className="admin-panel" hidden={!overview}>

@@ -546,3 +546,9 @@ The earlier pending-only description was for Phase 3. No URL, authentication rul
 - `client/public/manifest.webmanifest` defines `Krikbuzz Live` (`short_name: "Krikbuzz"`, `display: "standalone"`, `192x192`, `512x512`, and `maskable` icons).
 - A Vite build plugin (`krikbuzzPrecache` in `client/vite.config.ts`) injects all emitted hashed `/assets/*` JS, CSS, and media files into `dist/sw.js` with a deterministic SHA-256 `CACHE_VERSION`, preserving all Phase 10C `push` and `notificationclick` handlers and excluding all non-`GET`, cross-origin, `/api/*`, and `/ws*` requests.
 - `client/src/offline.ts` persists only the latest public synchronized match snapshot (`match` + cycle-consistent `balls` + `syncedAt`) in `localStorage` (`krikbuzz:offline-snapshot:v1`). Never caches JWTs, credentials, private predictions, or authenticated API responses.
+
+## Phase 10E Voice Ask
+
+- Client-only enhancement using native browser `SpeechRecognition` / `webkitSpeechRecognition` with zero new backend endpoints, database fields, or dependencies.
+- Recognized speech populates the editable question input and never auto-submits; all submissions flow through the existing `POST /api/matches/:id/ask` validation, grounding, and rate limits.
+- Recognition stops automatically on navigation (`hashchange`), `offline` transition, logout/unmount, and question submission. No audio or transcripts are stored by Krikbuzz.

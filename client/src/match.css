@@ -196,6 +196,14 @@ main { background: var(--bg); color: var(--text); }
 .ask form, .fan-chat form div { display: flex; gap: .3rem; margin-top: .47rem; }
 .ask input, .fan-chat input { min-width: 0; margin: 0; height: 2.75rem; border-color: #4a586c; background: #19222f; padding: .3rem .55rem; }
 .ask form button, .fan-chat form button { min-height: 2.75rem; min-width: 2.75rem; border-radius: .43rem; padding-inline: .75rem; background: #6d35ab; color: white; }
+.ask form .voice-btn { display: inline-grid; place-items: center; padding-inline: 0; border: 1px solid #6b4f8a; background: #261b3a; color: #e9d8fd; flex-shrink: 0; }
+.ask form .voice-btn:hover:enabled { background: #3b2859; }
+.ask form .voice-btn[data-state="listening"], .ask form .voice-btn[data-state="processing"] { border-color: var(--coral); background: rgba(229, 62, 62, .25); color: #fed7d7; }
+.ask form .voice-btn:disabled { opacity: .5; cursor: not-allowed; }
+.voice-status { margin: .35rem 0 0; font-size: .76rem; color: #e9d8fd; }
+.voice-status[data-state="denied"], .voice-status[data-state="error"] { color: #feb2b2; }
+.voice-status[data-state="no-speech"] { color: #fbd38d; }
+.voice-note { margin: .3rem 0 0; font-size: .69rem; color: var(--muted); line-height: 1.3; }
 .fan-chat form button { background: #1c5186; }
 .command-response:not(:empty) { border-top: 1px solid #57456d; margin-top: .55rem; padding-top: .55rem; overflow-wrap: anywhere; }
 .command-response p { color: var(--text); }

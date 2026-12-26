@@ -198,6 +198,18 @@ Added `manifest.webmanifest`, original `192x192` / `512x512` / `maskable` PNG ic
 ### Known Limitations
 - Actual OS-level PWA installation flow (`Install App` prompt completion) was not executed manually.
 - Browser cache storage and `localStorage` were verified by code/static/unit checks; direct `page.evaluate` inspection was unavailable in the sandboxed browser tool.
+
+## Phase 10E | 2026-12-26 | Voice Ask
+
+Added native browser `SpeechRecognition` / `webkitSpeechRecognition` input in `client/src/Ask.tsx` (zero new dependencies, zero backend/schema changes) with single-session duplicate prevention, editable transcript review (never auto-submits), clear states (`ready`, `listening`, `processing`, `denied`, `unsupported`, `no-speech`, `error`), offline disabling, lifecycle cleanup on `hashchange` / `offline` / logout / unmount, and an online speech privacy disclosure.
+
+### Verification Results
+- **Manual browser screenshots**: Confirmed microphone control rendering, supported cricket question receiving a verified-facts answer, and unsupported question being safely rejected.
+- **Automated tests**: `276` passing (`228` server across 15 files, `48` client across 10 files including 5 tests in `Ask.test.tsx`), both TypeScript checks, and both production builds passing.
+
+### Known Limitations
+- Browser speech recognition may misinterpret cricket terminology and depends on vendor-specific browser implementations and online speech services.
+- Live hardware microphone permission-denied, no-speech, and mobile `375px` voice sessions were not manually exercised in this checkpoint.
 | 3383 | Wicket | 51 | 3 | 3569 |
 | 3382 | Two Runs | 47 | 3 | 980 |
 | 3388 | Six Runs | 47 | 3 | 855 |
